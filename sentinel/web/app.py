@@ -74,11 +74,12 @@ def service_worker():
 # --- Dashboard ---
 @app.get("/", response_class=HTMLResponse)
 def index(request: Request):
+    uses_kite = settings.provider.lower() == "kite"
     kite_authed = _kite_session is not None and _kite_session.is_authenticated
     return templates.TemplateResponse(
         request,
         "index.html",
-        {"kite_authed": kite_authed},
+        {"uses_kite": uses_kite, "kite_authed": kite_authed, "provider": settings.provider},
     )
 
 

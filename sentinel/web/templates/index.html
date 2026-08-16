@@ -21,12 +21,16 @@
   </header>
 
   <main>
-    {% if kite_authed %}
-      <div class="banner">Kite session active for today.</div>
+    {% if uses_kite %}
+      {% if kite_authed %}
+        <div class="banner">Kite session active for today.</div>
+      {% else %}
+        <div class="banner warn">
+          Kite not logged in for today — <a href="/kite/login">Login to Kite</a> before market open.
+        </div>
+      {% endif %}
     {% else %}
-      <div class="banner warn">
-        Kite not logged in for today — <a href="/kite/login">Login to Kite</a> before market open.
-      </div>
+      <div class="banner">Data source: <strong>{{ provider }}</strong> (free, ~15-min delayed).</div>
     {% endif %}
 
     <section>

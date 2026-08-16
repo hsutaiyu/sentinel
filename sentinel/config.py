@@ -14,7 +14,11 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # --- Kite Connect ---
+    # --- Market data provider: "yahoo" (free, delayed, polled) or "kite" (paid, real-time) ---
+    provider: str = "yahoo"
+    poll_interval_seconds: int = 60  # yahoo polling cadence
+
+    # --- Kite Connect (only needed when provider="kite") ---
     kite_api_key: str = ""
     kite_api_secret: str = ""
 

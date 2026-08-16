@@ -13,6 +13,7 @@ from sqlmodel import select
 
 from .config import settings
 from .notify import TelegramNotifier
+from .providers import create_provider
 from .rules import RuleEngine, load_rules
 from .rules.engine import Alert
 from .storage import AlertLog, WatchlistItem, get_session, init_db
@@ -32,7 +33,7 @@ class Sentinel:
             if settings.telegram_configured
             else None
         )
-        self.stream = None
+        self.provider = None
 
     def on_tick(self, tick: dict) -> None:
         """Sync callback invoked from the KiteTicker thread."""
@@ -61,28 +62,12 @@ class Sentinel:
             log.error("notification delivery failed: %s", exc)
 
     def start_streaming(self) -> None:
-        if not settings.kite_configured:
-            log.warning("Kite not configured — running dashboard only (no streaming).")
-            return
-        from .kite import InstrumentMaster, KiteSession
-        from .kite.streaming import TickerStream
-
-        session = KiteSession(settings.kite_api_key, settings.kite_api_secret)
-        if not session.is_authenticated:
-            log.warning("Kite not logged in for today — open the dashboard and log in, then restart.")
-            return
-
-        instruments = InstrumentMaster(session.kite)
-        instruments.refresh()
         symbols = self._watchlist_symbols()
         if not symbols:
-            log.warning("watchlist is empty — nothing to stream yet.")
-        self.stream = TickerStream(
-            settings.kite_api_key, session.access_token, instruments, self.on_tick
-        )
-        self.stream.set_symbols(symbols)
-        self.stream.start(threaded=True)
-        log.info("streaming started for %d symbol(s)", len(symbols))
+            log.warning("watchlist is empty — nothing to watch yet (add symbols in the app).")
+        self.provider = create_provider(settings)
+        self.provider.start(symbols, self.on_tick)
+        log.info("provider '%s' started for %d symbol(s)", settings.provider, len(symbols))
 
     @staticmethod
     def _watchlist_symbols() -> list[str]:

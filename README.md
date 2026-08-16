@@ -23,11 +23,23 @@ Kite Connect (1 API key)
 
 See the architecture notes and phased plan in `PLAN.md` (kept local, not committed).
 
+## Market data providers
+
+Sentinel is provider-agnostic — the rule engine consumes a normalized tick
+regardless of source. Pick one via `SENTINEL_PROVIDER`:
+
+- **`yahoo`** (default) — free, no keys, ~15-min delayed, polled every 60s. Good
+  for swing/EOD alerts. Uses the unofficial `yfinance` library.
+- **`kite`** — paid (₹500/mo), real-time WebSocket ticks. Needs Kite API keys and
+  a daily login via the dashboard.
+
+Start free on Yahoo; switch to Kite later by flipping one env var — no rule changes.
+
 ## Requirements
 
 - Python 3.12+
-- A Zerodha Kite Connect app (API key + secret) — the data plan is required for market data.
 - A Telegram bot token (via [@BotFather](https://t.me/BotFather)) and target chat id.
+- **Only for `provider=kite`:** a Zerodha Kite Connect app (API key + secret) with the data plan.
 
 ## Setup
 
