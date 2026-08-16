@@ -40,14 +40,25 @@ def _require_token() -> str:
 
 def list_chats() -> None:
     token = _require_token()
-    resp = httpx.get(f"https://api.telegram.org/bot{token}/getUpdates", timeout=15)
+    # offset=-1 forces the most recent update even if the confirmation pointer has
+    # advanced past older ones; include member events so a freshly-added bot shows up.
+    resp = httpx.get(
+        f"https://api.telegram.org/bot{token}/getUpdates",
+        params={"offset": -1, "timeout": 5, "allowed_updates": '["message","my_chat_member"]'},
+        timeout=20,
+    )
     resp.raise_for_status()
     updates = resp.json().get("result", [])
 
     seen: dict[int, dict] = {}
     for update in updates:
-        msg = update.get("message") or update.get("channel_post") or {}
-        chat = msg.get("chat")
+        carrier = (
+            update.get("message")
+            or update.get("channel_post")
+            or update.get("my_chat_member")
+            or {}
+        )
+        chat = carrier.get("chat")
         if chat and chat["id"] not in seen:
             seen[chat["id"]] = chat
 
