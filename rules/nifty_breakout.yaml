@@ -1,0 +1,10 @@
+name: nifty_breakout
+description: Alert when NIFTY 50 crosses above 25000
+instrument: "NSE:NIFTY 50"
+when:
+  ltp:
+    crosses_above: 25000
+cooldown: 30m
+notify:
+  channel: telegram
+  message: "🚨 NIFTY broke above 25000 (ltp={ltp})"

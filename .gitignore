@@ -1,0 +1,34 @@
+# --- Local planning docs (kept out of version control per project owner) ---
+INTENT.md
+PLAN.md
+
+# --- Secrets / config ---
+.env
+*.env
+!.env.example
+sentinel.db
+sentinel.db-*
+kite_session.json
+instruments.csv
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+env/
+
+# --- Tooling caches ---
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# --- OS / editor ---
+.DS_Store
+*.swp
+.idea/
+.vscode/

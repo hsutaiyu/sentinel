@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Sentinel</title>
+  <meta name="theme-color" content="#0b0f17" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <!-- iOS add-to-home-screen -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Sentinel" />
+  <link rel="apple-touch-icon" href="/static/icon.svg" />
+  <link rel="icon" href="/static/icon.svg" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header>
+    <img src="/static/icon.svg" alt="" />
+    <h1>Sentinel</h1>
+  </header>
+
+  <main>
+    {% if kite_authed %}
+      <div class="banner">Kite session active for today.</div>
+    {% else %}
+      <div class="banner warn">
+        Kite not logged in for today — <a href="/kite/login">Login to Kite</a> before market open.
+      </div>
+    {% endif %}
+
+    <section>
+      <h2>Shared watchlist</h2>
+      <div class="card" id="watchlist"><div class="empty">Loading…</div></div>
+      <form class="add" id="add-form">
+        <input id="symbol" placeholder="NSE:INFY" autocapitalize="characters" autocomplete="off" />
+        <button type="submit">Add</button>
+      </form>
+    </section>
+
+    <section>
+      <h2>Recent alerts</h2>
+      <div class="card" id="logs"><div class="empty">Loading…</div></div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

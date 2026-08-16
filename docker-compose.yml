@@ -1,0 +1,16 @@
+services:
+  sentinel:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./rules:/app/rules:ro          # your YAML rules
+      - sentinel-data:/app/data        # sqlite + kite session token
+    working_dir: /app
+    environment:
+      SENTINEL_DATABASE_URL: "sqlite:////app/data/sentinel.db"
+
+volumes:
+  sentinel-data:

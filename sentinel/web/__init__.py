@@ -1,0 +1,1 @@
+"""FastAPI dashboard + installable PWA."""
