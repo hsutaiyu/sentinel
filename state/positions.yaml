@@ -1,0 +1,4 @@
+# Open positions — Sentinel auto-opens one when a setup fires, then tracks it daily
+# (trailing stops + exits). To drop a position you didn't actually take, delete its
+# entry from this list and push.
+positions: []

@@ -6,10 +6,6 @@ PLAN.md
 .env
 *.env
 !.env.example
-sentinel.db
-sentinel.db-*
-kite_session.json
-instruments.csv
 
 # --- Python ---
 __pycache__/

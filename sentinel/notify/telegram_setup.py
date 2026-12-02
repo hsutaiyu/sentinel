@@ -19,13 +19,13 @@ group privacy mode on). Group chat ids are negative numbers.
 from __future__ import annotations
 
 import asyncio
+import logging
 import sys
 
 import httpx
 
 from ..config import settings
 from .telegram import TelegramNotifier
-
 
 _PLACEHOLDER_TOKEN = "123456:abcdef"
 _PLACEHOLDER_CHAT = "-1001234567890"
@@ -87,6 +87,9 @@ def send_test() -> None:
 
 
 def main() -> None:
+    # httpx logs full request URLs (which embed the bot token) at INFO — quiet them.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     if cmd == "chats":
         list_chats()

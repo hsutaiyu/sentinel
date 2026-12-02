@@ -1,0 +1,14 @@
+name: darvas_box
+strategy: darvas_box
+description: Classic Darvas box breakout with volume confirmation, near 52w highs above 50/200 EMA
+# All params optional; defaults match the setup sheet (conservative end of each range).
+params:
+  near_52w_high_pct: 5.0
+  ema_fast: 50
+  ema_slow: 200
+  hold_sessions: 3
+  box_lookback: 60
+  buffer_pct: 0.5        # sheet: 0.5%-1% (default to low end)
+  volume_mult: 1.5       # sheet: 1.5x-2.5x 20d volume (default to low end)
+  vol_sma: 20
+cooldown_days: 5

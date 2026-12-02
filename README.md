@@ -1,82 +1,79 @@
 # Sentinel
 
-A private market-watching service on top of the Zerodha Kite Connect API.
-It streams live market data, evaluates rules written in a small YAML DSL, and
-pushes alerts to a Telegram group. A lightweight installable PWA dashboard lets
-you and your friends manage shared watchlists and view logs.
+A private, **daily** market-watching service for NSE setups. It runs once a day
+after market close, checks two mechanical setups against the day's candles, and
+pushes friendly alerts to a shared Telegram group. No servers, no dashboard, no
+order placement — just a watcher that follows the playbook.
 
-> **v1 is a watcher only — it never places or modifies orders.**
+> **Sentinel never places or modifies orders.** It only tells you what the
+> setups say.
 
-## Architecture
+## How it works
 
 ```
-Kite Connect (1 API key)
-      │  daily login + WebSocket ticks
-      ▼
- Sentinel service (Python) ──► Rule engine (YAML DSL) ──► Telegram alerts
-      │                                                    ▲
-      ▼                                                    │
- PWA dashboard (FastAPI)  ── watchlists · logs · Kite login ┘
-      │
-   SQLite
+[GitHub Actions, ~15:45 IST Mon-Fri]
+   → universe (IPO listings daily · near-52w-high momentum weekly)
+   → yfinance: 1y daily candles (fresh each run)
+   → entry detectors (IPO base breakout · Darvas box breakout)
+   → position tracker (trailing stops · exits)   ← auto-track
+   → Telegram (rich alerts + evening digest)
+   → state/ committed back to git
 ```
 
-See the architecture notes and phased plan in `PLAN.md` (kept local, not committed).
+## The two setups
 
-## Market data providers
+- **IPO Base Breakout** — recent 30–90 day listings breaking their post-listing
+  high on 2×+ volume, after a tight base with drying-up volume. Trail the stop
+  along the 20-day EMA; exit if the close falls back inside the base.
+- **Darvas Box Breakout** — near-52-week-high names above the 50/200 EMA; a box
+  top/bottom that each hold 3 sessions, then a close above the top on 1.5×+
+  volume. When a new higher box forms, move the stop to its floor.
 
-Sentinel is provider-agnostic — the rule engine consumes a normalized tick
-regardless of source. Pick one via `SENTINEL_PROVIDER`:
+Parameters live in `rules/*.yaml` and default to the setup sheets' values.
 
-- **`yahoo`** (default) — free, no keys, ~15-min delayed, polled every 60s. Good
-  for swing/EOD alerts. Uses the unofficial `yfinance` library.
-- **`kite`** — paid (₹500/mo), real-time WebSocket ticks. Needs Kite API keys and
-  a daily login via the dashboard.
+## Auto-track
 
-Start free on Yahoo; switch to Kite later by flipping one env var — no rule changes.
+When a setup fires, Sentinel opens a position (assumes you took it) and, each
+day, tells the group whether to raise the stop or exit. Positions live in
+`state/positions.yaml` — delete a line there to drop a position you skipped.
 
 ## Requirements
 
-- Python 3.12+
-- A Telegram bot token (via [@BotFather](https://t.me/BotFather)) and target chat id.
-- **Only for `provider=kite`:** a Zerodha Kite Connect app (API key + secret) with the data plan.
+- A Telegram bot token (via [@BotFather](https://t.me/BotFather)) and your
+  group's chat id.
+- Python 3.12+ to run locally — or just push to GitHub and let Actions run it.
 
-## Setup
+## Setup (local)
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
+python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-cp .env.example .env   # then fill in your keys
+cp .env.example .env                       # fill in your Telegram token + chat id
+python -m sentinel.notify.telegram_setup chats   # discover your group's chat id
+python -m sentinel.notify.telegram_setup test    # send a test message
+python -m sentinel --no-send                     # dry run (no network sends)
 ```
 
-## Run
+## Deploy (free)
 
-```bash
-# Web dashboard + PWA
-uvicorn sentinel.web.app:app --host 0.0.0.0 --port 8000
-
-# Or the full service entrypoint (dashboard + streaming + rule engine)
-python -m sentinel.main
-```
-
-Open `http://<host>:8000` on your phone and use **Add to Home Screen** to install the PWA.
-
-## Kite's daily login
-
-Kite access tokens expire every trading day. Each morning, open the dashboard and
-hit **Login to Kite** to mint a fresh token before market open.
+Push to GitHub, add the two Telegram secrets, and
+`.github/workflows/sentinel.yml` runs it every trading day at 15:45 IST for
+free. See [DEPLOY.md](DEPLOY.md).
 
 ## Layout
 
 ```
 sentinel/
-  config.py          # settings (env-driven)
-  main.py            # service entrypoint (scheduler + streaming + web)
-  kite/              # session/auth, instrument master, WebSocket streaming
-  rules/             # YAML DSL models, loader, evaluation engine
-  notify/            # notifier interface + Telegram
-  storage/           # SQLite models + db access
-  web/               # FastAPI app, PWA (manifest, service worker), dashboard
-rules/               # your YAML rule files (see rules/nifty_breakout.yaml)
+  config.py            # env-driven settings (SENTINEL_*)
+  main.py              # one-shot EOD runner (universe → candles → detectors → positions → alerts)
+  candles.py           # yfinance daily OHLCV download
+  universe.py          # IPO listings + weekly momentum scan + manual overrides
+  strategies.py        # entry detectors (ipo_base_breakout, darvas_box)
+  positions.py         # auto-track: trailing stops + exits
+  alerts.py            # friendly group Telegram message drafting
+  notify/              # notifier interface + Telegram (send-only)
+  symbols.py           # EXCHANGE:TRADINGSYMBOL → Yahoo ticker mapping
+state/                 # git-backed runtime state (positions + universe overrides)
+rules/                 # strategy YAML configs (setup params)
+tests/                 # pytest suite
 ```

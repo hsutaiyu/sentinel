@@ -1,0 +1,14 @@
+name: ipo_base
+strategy: ipo_base_breakout
+description: IPO Base Breakout — recent 30-90d listings breaking their post-listing peak on 2x+ volume
+# All params optional; defaults match the setup sheet (conservative end of each range).
+params:
+  min_listing_age_days: 30
+  max_listing_age_days: 90
+  base_sessions: 20        # sheet: tight 2-6 week base
+  dryup_sessions: 5
+  range_max_pct: 0.35
+  close_buffer_pct: 0.0
+  volume_mult: 2.0         # sheet: 2x-3x base volume (default to low end)
+  trail_ema: 20            # sheet: "trail along the 10/20 EMA" (used by position tracker)
+cooldown_days: 5

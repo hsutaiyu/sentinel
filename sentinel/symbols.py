@@ -5,7 +5,6 @@
   Indices     ->  special ^ codes  (NSE:NIFTY 50 -> ^NSEI)
 
 Indices don't follow the suffix rule on Yahoo, so they're mapped explicitly.
-Extend ``INDEX_MAP`` as you add index rules.
 """
 
 from __future__ import annotations

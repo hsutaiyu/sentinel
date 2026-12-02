@@ -1,95 +1,112 @@
-"""Service entrypoint: web dashboard + (when logged in) streaming + rule engine.
+"""One-shot EOD runner.
 
-Run with:  python -m sentinel.main
+Run once a day (after market close) via GitHub Actions: compute the universe,
+download fresh daily candles, run entry detectors, update/check positions, and
+send friendly alerts + a digest to the Telegram group.
+
+Usage:
+    python -m sentinel             # full run (universe + scan + positions + alerts)
+    python -m sentinel --no-send   # dry run: compute everything, persist state, send nothing
 """
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import logging
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
-import uvicorn
-from sqlmodel import select
-
+from . import alerts
+from .candles import download_candles
 from .config import settings
 from .notify import TelegramNotifier
-from .providers import create_provider
-from .rules import RuleEngine, load_rules
-from .rules.engine import Alert
-from .storage import AlertLog, WatchlistItem, get_session, init_db
-from .web.app import app
+from .positions import check_positions, load_positions, open_positions_from_entries, save_positions
+from .strategies import load_strategy_configs, run_strategy_scan
+from .universe import load_scan_lists
 
 log = logging.getLogger("sentinel")
+IST = ZoneInfo("Asia/Kolkata")
 
 
-class Sentinel:
-    """Wires the rule engine to live ticks and the notifier."""
-
-    def __init__(self, loop: asyncio.AbstractEventLoop) -> None:
-        self.loop = loop
-        self.engine = RuleEngine(load_rules(settings.rules_dir))
-        self.notifier = (
-            TelegramNotifier(settings.telegram_bot_token, settings.telegram_chat_id)
-            if settings.telegram_configured
-            else None
-        )
-        self.provider = None
-
-    def on_tick(self, tick: dict) -> None:
-        """Sync callback invoked from the KiteTicker thread."""
-        for alert in self.engine.evaluate(tick):
-            self._dispatch(alert)
-
-    def _dispatch(self, alert: Alert) -> None:
-        with get_session() as s:
-            s.add(
-                AlertLog(
-                    rule_name=alert.rule_name,
-                    symbol=alert.instrument,
-                    message=alert.message,
-                )
-            )
-            s.commit()
-        log.info("ALERT %s [%s]: %s", alert.rule_name, alert.instrument, alert.message)
-        if self.notifier is not None:
-            # Hop from the ticker thread onto the asyncio loop to send.
-            asyncio.run_coroutine_threadsafe(self._safe_send(alert.message), self.loop)
-
-    async def _safe_send(self, message: str) -> None:
+async def _send_all(notifier: TelegramNotifier, messages: list[str]) -> None:
+    for m in messages:
         try:
-            await self.notifier.send(message)
+            await notifier.send(m)
         except Exception as exc:  # noqa: BLE001
-            log.error("notification delivery failed: %s", exc)
-
-    def start_streaming(self) -> None:
-        symbols = self._watchlist_symbols()
-        if not symbols:
-            log.warning("watchlist is empty — nothing to watch yet (add symbols in the app).")
-        self.provider = create_provider(settings)
-        self.provider.start(symbols, self.on_tick)
-        log.info("provider '%s' started for %d symbol(s)", settings.provider, len(symbols))
-
-    @staticmethod
-    def _watchlist_symbols() -> list[str]:
-        with get_session() as s:
-            return [i.symbol for i in s.exec(select(WatchlistItem)).all()]
+            log.error("send failed: %s", exc)
 
 
-async def _run() -> None:
-    init_db()
-    sentinel = Sentinel(asyncio.get_running_loop())
-    sentinel.start_streaming()
-    # TODO(phase-5): schedule connect at market open / disconnect at close (IST + holidays).
-    config = uvicorn.Config(app, host=settings.host, port=settings.port, log_level="info")
-    await uvicorn.Server(config).serve()
+def _run(send: bool) -> list[str]:
+    today = datetime.now(IST).date()
+    log.info("sentinel run start — %s", today)
+
+    # 1. Universe (IPO daily from CSV; Darvas persisted weekly list + overrides).
+    scan_lists = load_scan_lists(settings.state_dir, settings.momentum_scan_weekday, today=today)
+    ipo_symbols, ipo_listed = scan_lists["ipo_base"]
+    darvas_symbols, _ = scan_lists["darvas"]
+    all_symbols = sorted(set(ipo_symbols + darvas_symbols))
+    log.info("scan universe: %d IPO + %d darvas = %d total",
+             len(ipo_symbols), len(darvas_symbols), len(all_symbols))
+
+    # 2. Fresh candles.
+    candles = download_candles(all_symbols)
+
+    # 3. Entry scan.
+    configs = load_strategy_configs(settings.rules_dir)
+    ipo_params = next((c.params for c in configs if c.strategy == "ipo_base_breakout"), {})
+    trail_ema = int(ipo_params.get("trail_ema", 20))
+    triggers = run_strategy_scan(
+        configs,
+        {"ipo_base": ipo_symbols, "darvas": darvas_symbols},
+        candles,
+        ipo_listed,
+        today=today,
+    )
+
+    # 4. Positions: open new entries, then check open positions for trailing/exits.
+    positions = load_positions(settings.state_dir)
+    opened = open_positions_from_entries(triggers, positions, ipo_listed, today, trail_ema)
+    actions = check_positions(positions, candles, today=today)
+    save_positions(settings.state_dir, positions)
+
+    # 5. Build messages.
+    messages: list[str] = []
+    for t in opened:
+        messages.append(alerts.entry(t))
+    for a in actions:
+        messages.append(alerts.position_action(a))
+    open_count = sum(1 for p in positions if p.status == "open")
+    raised = sum(1 for a in actions if a["kind"] == "stop_raised")
+    exited = sum(1 for a in actions if a["kind"] == "exit")
+    messages.append(alerts.digest(today, len(opened), raised, exited, open_count))
+
+    # 6. Send (or dry-run log).
+    if send:
+        if not settings.telegram_configured:
+            log.error("telegram not configured — nothing sent (set SENTINEL_TELEGRAM_*)")
+        else:
+            notifier = TelegramNotifier(settings.telegram_bot_token, settings.telegram_chat_id)
+            asyncio.run(_send_all(notifier, messages))
+    else:
+        for m in messages:
+            log.info("DRY RUN would send: %s", m)
+
+    log.info("sentinel run complete — %d message(s)", len(messages))
+    return messages
 
 
 def main() -> None:
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-    )
-    asyncio.run(_run())
+    parser = argparse.ArgumentParser(description="Sentinel daily EOD watcher")
+    parser.add_argument("--no-send", action="store_true", help="compute + persist state but send nothing")
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    # httpx logs full request URLs (which embed the Telegram bot token) at INFO —
+    # keep those quiet so secrets never appear in logs.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
+    logging.getLogger("yfinance").setLevel(logging.WARNING)
+    _run(send=not args.no_send)
 
 
 if __name__ == "__main__":

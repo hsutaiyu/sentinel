@@ -1,0 +1,48 @@
+name: sentinel
+
+on:
+  schedule:
+    # Daily EOD scan, Mon-Fri at 10:15 UTC = 15:45 IST (after NSE close).
+    # The Monday run also refreshes the Darvas momentum universe.
+    - cron: "15 10 * * 1-5"
+  workflow_dispatch: {}  # manual "Run workflow" for testing
+
+permissions:
+  contents: write  # commit state/ back to the repo
+
+concurrency:
+  group: sentinel
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: pip install -e .
+
+      - name: Run Sentinel
+        env:
+          SENTINEL_TELEGRAM_BOT_TOKEN: ${{ secrets.SENTINEL_TELEGRAM_BOT_TOKEN }}
+          SENTINEL_TELEGRAM_CHAT_ID: ${{ secrets.SENTINEL_TELEGRAM_CHAT_ID }}
+        run: python -m sentinel
+
+      - name: Commit state
+        run: |
+          git config user.name "sentinel-bot"
+          git config user.email "sentinel-bot@users.noreply.github.com"
+          git add state/ || true
+          if git diff --cached --quiet; then
+            echo "no state changes to commit"
+          else
+            git commit -m "chore: update state $(date -u +%Y-%m-%d)"
+            git push
+          fi

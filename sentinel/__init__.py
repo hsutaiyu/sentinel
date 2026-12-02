@@ -1,3 +1,3 @@
-"""Sentinel — private market-watching service on Zerodha Kite Connect."""
+"""Sentinel — a private daily market-watching service for NSE setups."""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

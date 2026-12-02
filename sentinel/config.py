@@ -14,38 +14,21 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # --- Market data provider: "yahoo" (free, delayed, polled) or "kite" (paid, real-time) ---
-    provider: str = "yahoo"
-    poll_interval_seconds: int = 60  # yahoo polling cadence
-
-    # --- Kite Connect (only needed when provider="kite") ---
-    kite_api_key: str = ""
-    kite_api_secret: str = ""
-
     # --- Telegram ---
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
 
-    # --- Web dashboard ---
-    host: str = "0.0.0.0"
-    port: int = 8000
-    dashboard_secret: str = "change-me"
+    # --- Rules & state ---
+    rules_dir: str = "rules"  # strategy YAML configs (setup params)
+    state_dir: str = "state"  # git-backed positions + universe overrides
 
-    # --- Storage & rules ---
-    database_url: str = "sqlite:///sentinel.db"
-    rules_dir: str = "rules"
-
-    # --- Market hours (IST, 24h "HH:MM") ---
-    market_open: str = "09:15"
-    market_close: str = "15:30"
+    # --- Weekly Darvas momentum universe refresh (weekday name) ---
+    # "mon" = refresh at the start of each trading week (inside the Monday run).
+    momentum_scan_weekday: str = "mon"
 
     @property
     def telegram_configured(self) -> bool:
         return bool(self.telegram_bot_token and self.telegram_chat_id)
-
-    @property
-    def kite_configured(self) -> bool:
-        return bool(self.kite_api_key and self.kite_api_secret)
 
 
 @lru_cache
