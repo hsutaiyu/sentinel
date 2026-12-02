@@ -28,3 +28,7 @@ env/
 *.swp
 .idea/
 .vscode/
+
+# --- Personal reference images (kept local, not committed) ---
+rules/*.png
+rules/*.jpg

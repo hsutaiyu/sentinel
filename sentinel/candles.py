@@ -81,10 +81,11 @@ def download_candles(symbols: list[str], period: str = "1y") -> dict[str, list[d
     downloaded = download_history(list(tickers.values()), period)
 
     result: dict[str, list[dict]] = {}
+    missing: list[str] = []
     for sym, ysym in tickers.items():
         sub = downloaded.get(ysym)
         if sub is None:
-            log.warning("no candle data for %s (%s)", sym, ysym)
+            missing.append(sym)
             continue
         result[sym] = [
             {
@@ -98,6 +99,8 @@ def download_candles(symbols: list[str], period: str = "1y") -> dict[str, list[d
             for idx, row in sub.iterrows()
         ]
     log.info("downloaded candles for %d/%d symbol(s)", len(result), len(unique))
+    if missing:
+        log.warning("no data for %d symbol(s) (skipped): %s", len(missing), ", ".join(missing))
     return result
 
 

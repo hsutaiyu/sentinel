@@ -105,7 +105,9 @@ def main() -> None:
     # keep those quiet so secrets never appear in logs.
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
-    logging.getLogger("yfinance").setLevel(logging.WARNING)
+    # yfinance logs a noisy ERROR per "no data" symbol (illiquid SME names) — our own
+    # code already logs a summary for these, so silence yfinance's internal logging.
+    logging.getLogger("yfinance").setLevel(logging.CRITICAL)
     _run(send=not args.no_send)
 
 
