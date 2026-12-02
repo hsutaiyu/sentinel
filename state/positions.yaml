@@ -1,4 +1,27 @@
-# Open positions — Sentinel auto-opens one when a setup fires, then tracks it daily
-# (trailing stops + exits). To drop a position you didn't actually take, delete its
-# entry from this list and push.
-positions: []
+positions:
+- symbol: NSE:NGIL
+  setup: darvas
+  entered_on: 2026-12-02
+  entry_price: 45.5
+  stop: 44.900001525878906
+  status: open
+  exited_on: null
+  exit_reason: ''
+  box_top: 44.900001525878906
+  box_bottom: 39.0
+  base_top: null
+  listed_on: null
+  trail_ema: 20
+- symbol: NSE:SONA
+  setup: ipo_base
+  entered_on: 2026-12-02
+  entry_price: 134.63999938964844
+  stop: 126.5199966430664
+  status: open
+  exited_on: null
+  exit_reason: ''
+  box_top: null
+  box_bottom: null
+  base_top: 130.0
+  listed_on: 2026-09-24
+  trail_ema: 20
