@@ -4,9 +4,9 @@ positions:
   entered_on: 2026-12-02
   entry_price: 45.5
   stop: 44.900001525878906
-  status: open
-  exited_on: null
-  exit_reason: ''
+  status: exited
+  exited_on: 2026-12-03
+  exit_reason: stopped out
   box_top: 44.900001525878906
   box_bottom: 39.0
   base_top: null
@@ -24,4 +24,17 @@ positions:
   box_bottom: null
   base_top: 130.0
   listed_on: 2026-09-24
+  trail_ema: 20
+- symbol: NSE:GFLLIMITED
+  setup: darvas
+  entered_on: 2026-12-03
+  entry_price: 64.04000091552734
+  stop: 63.380001068115234
+  status: open
+  exited_on: null
+  exit_reason: ''
+  box_top: 63.380001068115234
+  box_bottom: 58.58000183105469
+  base_top: null
+  listed_on: null
   trail_ema: 20
