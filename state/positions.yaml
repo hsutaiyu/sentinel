@@ -38,3 +38,29 @@ positions:
   base_top: null
   listed_on: null
   trail_ema: 20
+- symbol: NSE:FLUOROCHEM
+  setup: darvas
+  entered_on: 2026-12-08
+  entry_price: 5180.2998046875
+  stop: 4988.10009765625
+  status: open
+  exited_on: null
+  exit_reason: ''
+  box_top: 4988.10009765625
+  box_bottom: 4708.39990234375
+  base_top: null
+  listed_on: null
+  trail_ema: 20
+- symbol: NSE:PARAGMILK
+  setup: darvas
+  entered_on: 2026-12-08
+  entry_price: 357.29998779296875
+  stop: 345.7200012207031
+  status: open
+  exited_on: null
+  exit_reason: ''
+  box_top: 345.7200012207031
+  box_bottom: 316.3800048828125
+  base_top: null
+  listed_on: null
+  trail_ema: 20
