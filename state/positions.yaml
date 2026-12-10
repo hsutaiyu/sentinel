@@ -116,3 +116,16 @@ positions:
   base_top: null
   listed_on: null
   trail_ema: 20
+- symbol: NSE:ATHERENERG
+  setup: darvas
+  entered_on: 2026-12-10
+  entry_price: 2032.9000244140625
+  stop: 2002.800048828125
+  status: open
+  exited_on: null
+  exit_reason: ''
+  box_top: 2002.800048828125
+  box_bottom: 1910.5999755859375
+  base_top: null
+  listed_on: null
+  trail_ema: 20
