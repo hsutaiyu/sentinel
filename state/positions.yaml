@@ -16,7 +16,7 @@ positions:
   setup: ipo_base
   entered_on: 2026-12-02
   entry_price: 134.63999938964844
-  stop: 126.5199966430664
+  stop: 127.27695827837607
   status: open
   exited_on: null
   exit_reason: ''
@@ -126,6 +126,19 @@ positions:
   exit_reason: ''
   box_top: 2002.800048828125
   box_bottom: 1910.5999755859375
+  base_top: null
+  listed_on: null
+  trail_ema: 20
+- symbol: NSE:THELEELA
+  setup: darvas
+  entered_on: 2026-12-11
+  entry_price: 729.1500244140625
+  stop: 721.9000244140625
+  status: open
+  exited_on: null
+  exit_reason: ''
+  box_top: 721.9000244140625
+  box_bottom: 682.0999755859375
   base_top: null
   listed_on: null
   trail_ema: 20
