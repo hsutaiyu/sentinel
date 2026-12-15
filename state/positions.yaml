@@ -16,7 +16,7 @@ positions:
   setup: ipo_base
   entered_on: 2026-12-02
   entry_price: 134.63999938964844
-  stop: 129.3467712525151
+  stop: 132.3741148618856
   status: open
   exited_on: null
   exit_reason: ''
@@ -81,12 +81,12 @@ positions:
   setup: darvas
   entered_on: 2026-12-09
   entry_price: 2752.0
-  stop: 2599.89990234375
+  stop: 2680.0
   status: open
   exited_on: null
   exit_reason: ''
-  box_top: 2599.89990234375
-  box_bottom: 2505.0
+  box_top: 2776.60009765625
+  box_bottom: 2680.0
   base_top: null
   listed_on: null
   trail_ema: 20
