@@ -41,10 +41,11 @@ def _run(send: bool) -> list[str]:
     today = datetime.now(IST).date()
     log.info("sentinel run start — %s", today)
 
-    # 1. Universe (IPO daily from CSV; Darvas persisted weekly list + overrides).
-    scan_lists = load_scan_lists(settings.state_dir, settings.momentum_scan_weekday, today=today)
+    # 1. Universe (recent listings: both setups share the 90-120d watchlist).
+    scan_lists = load_scan_lists(settings.state_dir, today=today)
     ipo_symbols, ipo_listed = scan_lists["ipo_base"]
-    darvas_symbols, _ = scan_lists["darvas"]
+    darvas_symbols, darvas_listed = scan_lists["darvas"]
+    ipo_listed = {**ipo_listed, **darvas_listed}  # listing dates for every scanned symbol
     all_symbols = sorted(set(ipo_symbols + darvas_symbols))
     log.info("scan universe: %d IPO + %d darvas = %d total",
              len(ipo_symbols), len(darvas_symbols), len(all_symbols))

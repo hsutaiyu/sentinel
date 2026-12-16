@@ -3,7 +3,6 @@ name: sentinel
 on:
   schedule:
     # Daily EOD scan, Mon-Fri at 10:15 UTC = 15:45 IST (after NSE close).
-    # The Monday run also refreshes the Darvas momentum universe.
     - cron: "15 10 * * 1-5"
   workflow_dispatch: {}  # manual "Run workflow" for testing
 

@@ -41,37 +41,57 @@ def test_parse_sme_csv_two_digit_year_dates():
 
 
 def test_ipo_age_window():
-    # The window check in refresh_ipo_candidates, exercised directly:
+    # The window check in new_listing_symbols, exercised directly:
     today = date(2026, 8, 17)
     ages = {
-        "too_new": date(2026, 8, 1),   # 16d
-        "just_in": date(2026, 7, 18),  # 30d
-        "middle": date(2026, 6, 10),   # 68d
-        "edge": date(2026, 5, 19),     # 90d
-        "too_old": date(2026, 5, 1),   # 108d
+        "too_new": date(2026, 7, 1),    # 47d
+        "just_in": date(2026, 5, 19),   # 90d
+        "middle": date(2026, 5, 1),     # 108d
+        "edge": date(2026, 4, 19),      # 120d
+        "too_old": date(2026, 4, 18),   # 121d
     }
-    in_window = [k for k, d in ages.items() if 30 <= (today - d).days <= 90]
+    in_window = [k for k, d in ages.items() if 90 <= (today - d).days <= 120]
     assert sorted(in_window) == ["edge", "just_in", "middle"]
 
 
-def test_momentum_screen_filters(monkeypatch):
-    """The momentum universe should keep only names near the 52w high above 50/200d averages."""
-    import sentinel.candles as candles_mod
+def test_new_listing_window(monkeypatch):
+    """The watchlist is only listings aged 90-120 days (3-4 months old)."""
     import sentinel.universe as universe_mod
-    from sentinel.universe import Listing, momentum_symbols
+    from sentinel.universe import Listing, new_listing_symbols
 
+    today = date(2026, 8, 17)
     listings = [
-        Listing(symbol="AAA", name="A", listed_on=date(2020, 1, 1), exchange="NSE"),
-        Listing(symbol="BBB", name="B", listed_on=date(2020, 1, 1), exchange="NSE"),
-        Listing(symbol="CCC", name="C", listed_on=date(2020, 1, 1), exchange="NSE"),
+        Listing(symbol="TOONEW", name="N", listed_on=date(2026, 7, 1), exchange="NSE"),  # 47d
+        Listing(symbol="EDGE90", name="A", listed_on=date(2026, 5, 19), exchange="NSE"),  # 90d
+        Listing(symbol="MID", name="M", listed_on=date(2026, 5, 1), exchange="NSE"),  # 108d
+        Listing(symbol="EDGE120", name="B", listed_on=date(2026, 4, 19), exchange="NSE_SME"),  # 120d
+        Listing(symbol="OLD", name="O", listed_on=date(2026, 4, 18), exchange="NSE"),  # 121d
     ]
     monkeypatch.setattr(universe_mod, "fetch_listings", lambda: listings)
 
-    quotes = {
-        "NSE:AAA": {"last": 99.0, "year_high": 100.0, "year_low": 50.0, "ma50": 90.0, "ma200": 85.0},  # hit
-        "NSE:BBB": {"last": 80.0, "year_high": 100.0, "year_low": 50.0, "ma50": 90.0, "ma200": 85.0},  # 20% off high -> miss
-        "NSE:CCC": {"last": 99.0, "year_high": 100.0, "year_low": 50.0, "ma50": 105.0, "ma200": 90.0},  # below ma50 -> miss
-    }
-    monkeypatch.setattr(candles_mod, "download_quotes", lambda symbols: quotes)
+    got = new_listing_symbols(today=today)
+    assert sorted(got) == ["NSE:EDGE120", "NSE:EDGE90", "NSE:MID"]
+    assert got["NSE:EDGE90"] == date(2026, 5, 19)
 
-    assert momentum_symbols() == ["NSE:AAA"]
+
+def test_load_scan_lists_shares_one_universe_and_applies_overrides(monkeypatch, tmp_path):
+    """Both setups scan the same new-listing universe; add/exclude apply per setup."""
+    import sentinel.universe as universe_mod
+    from sentinel.universe import Listing, load_scan_lists
+
+    listed = date(2026, 5, 1)
+    monkeypatch.setattr(
+        universe_mod, "fetch_listings", lambda: [Listing("AAA", "A", listed, "NSE"), Listing("BBB", "B", listed, "NSE")]
+    )
+    (tmp_path / "universe.yaml").write_text(
+        "add:\n  ipo_base: [NSE:MANUAL]\n  darvas: []\n"
+        "exclude:\n  ipo_base: []\n  darvas: [NSE:BBB]\n"
+    )
+
+    lists = load_scan_lists(str(tmp_path), today=date(2026, 8, 17))
+    ipo_symbols, ipo_map = lists["ipo_base"]
+    darvas_symbols, darvas_map = lists["darvas"]
+    assert ipo_symbols == ["NSE:AAA", "NSE:BBB", "NSE:MANUAL"]
+    assert darvas_symbols == ["NSE:AAA"]
+    assert ipo_map == {"NSE:AAA": listed, "NSE:BBB": listed}
+    assert darvas_map == {"NSE:AAA": listed}

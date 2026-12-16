@@ -1,4 +1,4 @@
-"""EOD strategy detectors: IPO base breakouts and Darvas boxes.
+"""EOD strategy detectors: IPO base breakouts and Darvas boxes on recent listings.
 
 Each detector works on daily candles and returns a ``Trigger`` with structured
 ``meta`` (pivot/box levels, volume ratio, suggested stop). Human-readable alert
@@ -48,8 +48,8 @@ class Trigger:
 # --- parameter defaults (from the setup sheets) ---
 
 IPO_DEFAULTS: dict[str, Any] = {
-    "min_listing_age_days": 30,
-    "max_listing_age_days": 90,
+    "min_listing_age_days": 90,  # ~3-4 months old
+    "max_listing_age_days": 120,
     "base_sessions": 20,  # sheet: tight 2-6 week base
     "dryup_sessions": 5,  # recent sessions whose avg volume must be below base avg
     "range_max_pct": 0.35,  # (max high / min low - 1) ceiling over the base window
@@ -59,9 +59,11 @@ IPO_DEFAULTS: dict[str, Any] = {
 }
 
 DARVAS_DEFAULTS: dict[str, Any] = {
+    "min_listing_age_days": 90,  # ~3-4 months old (same universe as IPO base)
+    "max_listing_age_days": 120,
     "near_52w_high_pct": 5.0,  # universe: last close within this % of the 52w high
-    "ema_fast": 50,
-    "ema_slow": 200,
+    "ema_fast": 20,  # scaled down from 50/200: new listings have <100 sessions of history
+    "ema_slow": 50,
     "hold_sessions": 3,  # sessions a boundary must hold unbroken
     "box_lookback": 60,  # how far back to look for the most recent box
     "buffer_pct": 0.5,  # sheet: 0.5%-1% (low end)
@@ -82,6 +84,16 @@ def _sma(values: list[float]) -> float:
     return sum(values) / len(values) if values else 0.0
 
 
+def _listing_age(listed_on: date | None, today: date, params: dict[str, Any]) -> int | None:
+    """Listing age in days if it sits inside the new-listing window, else None."""
+    if listed_on is None:
+        return None
+    age = (today - listed_on).days
+    if not (params["min_listing_age_days"] <= age <= params["max_listing_age_days"]):
+        return None
+    return age
+
+
 def detect_ipo_base(
     symbol: str,
     candles: list[dict],
@@ -89,18 +101,16 @@ def detect_ipo_base(
     today: date | None = None,
     **params: Any,
 ) -> Trigger | None:
-    """IPO Base Breakout (recent 3-month listings).
+    """IPO Base Breakout (recent 3-4 month listings).
 
     Trigger: the latest close breaks above the post-listing peak (ATH) with
     volume >= ``volume_mult`` x the base average, after a tight consolidation
-    with drying-up volume. Universe gate: listing age within the 30-90d window.
+    with drying-up volume. Universe gate: listing age within the 90-120d window.
     """
     p = {**IPO_DEFAULTS, **params}
-    if listed_on is None:
-        return None
     today = today or datetime.now(IST).date()
-    age = (today - listed_on).days
-    if not (p["min_listing_age_days"] <= age <= p["max_listing_age_days"]):
+    age = _listing_age(listed_on, today, p)
+    if age is None:
         return None
     if len(candles) < p["base_sessions"] + 2:
         return None
@@ -184,16 +194,21 @@ def _find_box(candles: list[dict], hold: int, lookback: int) -> tuple[float, flo
 def detect_darvas(
     symbol: str,
     candles: list[dict],
+    listed_on: date | None,
     today: date | None = None,
     **params: Any,
 ) -> Trigger | None:
-    """Classic Darvas box breakout with volume confirmation.
+    """Classic Darvas box breakout with volume confirmation, on recent listings.
 
-    Universe gate: near the 52-week high and above the 50/200 EMAs. Trigger:
-    close above the established box top by ``buffer_pct``% with volume
-    >= ``volume_mult`` x the 20-day volume SMA.
+    Universe gate: listing age within the 90-120d window, near the post-listing
+    (52-week) high and above the 20/50 EMAs. Trigger: close above the
+    established box top by ``buffer_pct``% with volume >= ``volume_mult`` x the
+    20-day volume SMA.
     """
     p = {**DARVAS_DEFAULTS, **params}
+    today = today or datetime.now(IST).date()
+    if _listing_age(listed_on, today, p) is None:
+        return None
     if len(candles) < p["ema_slow"] + 10:
         return None
 
@@ -292,10 +307,7 @@ def run_strategy_scan(
             if not bars:
                 continue
             try:
-                if cfg.strategy == "ipo_base_breakout":
-                    t = detector(symbol, bars, listed_on_by_symbol.get(symbol), today, **cfg.params)
-                else:
-                    t = detector(symbol, bars, today, **cfg.params)
+                t = detector(symbol, bars, listed_on_by_symbol.get(symbol), today, **cfg.params)
             except Exception:
                 log.exception("detector %s failed on %s", cfg.name, symbol)
                 continue

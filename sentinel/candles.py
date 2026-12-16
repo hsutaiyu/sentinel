@@ -17,7 +17,6 @@ log = logging.getLogger(__name__)
 _BATCH = 10  # symbols per yf.download call
 _CHUNK_DELAY = 4.0  # seconds between chunks
 _RETRIES = 3
-_QUOTE_DELAY = 0.15  # seconds between fast_info calls (be polite to Yahoo)
 
 
 def download_history(ysymbols: list[str], period: str) -> dict:
@@ -103,40 +102,3 @@ def download_candles(symbols: list[str], period: str = "1y") -> dict[str, list[d
         log.warning("no data for %d symbol(s) (skipped): %s", len(missing), ", ".join(missing))
     return result
 
-
-def download_quotes(symbols: list[str]) -> dict[str, dict[str, float]]:
-    """Fetch lightweight quotes (price, 52w range, 50/200d averages) per symbol.
-
-    Returns ``{sentinel_symbol: {last, year_high, year_low, ma50, ma200}}``.
-    Used for the momentum universe screen — far lighter than full history, so it
-    doesn't trip Yahoo's rate limiter the way 1y history does.
-    """
-    import yfinance as yf
-
-    def _f(fi, name: str):
-        try:
-            value = getattr(fi, name)
-        except Exception:  # noqa: BLE001 - FastInfo can raise on missing fields
-            return None
-        return float(value) if value is not None else None
-
-    out: dict[str, dict[str, float]] = {}
-    for sym in sorted(set(symbols)):
-        ysym = to_yahoo(sym)
-        try:
-            fi = yf.Ticker(ysym).fast_info
-        except Exception as exc:  # noqa: BLE001 - skip bad symbols
-            log.warning("quote failed for %s (%s): %s", sym, ysym, exc)
-            continue
-        q = {
-            "last": _f(fi, "last_price"),
-            "year_high": _f(fi, "year_high"),
-            "year_low": _f(fi, "year_low"),
-            "ma50": _f(fi, "fifty_day_average"),
-            "ma200": _f(fi, "two_hundred_day_average"),
-        }
-        if q["last"] is not None:
-            out[sym] = q
-        time.sleep(_QUOTE_DELAY)
-    log.info("downloaded quotes for %d/%d symbol(s)", len(out), len(set(symbols)))
-    return out

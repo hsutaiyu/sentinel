@@ -34,7 +34,8 @@ again, and copy the negative-number chat id into the secret.
 ## 4. That's it
 
 The schedule in `.github/workflows/sentinel.yml` runs **Mon–Fri at 10:15 UTC
-(15:45 IST)**. The Monday run also refreshes the Darvas momentum universe.
+(15:45 IST)**. Every run rebuilds the watchlist (listings 90–120 days old) from
+the NSE equity masters.
 
 To test immediately: **Actions → sentinel → Run workflow → Run workflow.**
 

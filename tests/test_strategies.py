@@ -7,6 +7,7 @@ from datetime import date, timedelta
 from sentinel.strategies import detect_darvas, detect_ipo_base
 
 TODAY = date(2026, 8, 17)
+LISTED = TODAY - timedelta(days=100)  # inside the 90-120d new-listing window
 
 
 def _candle(day: date, o: float, h: float, l: float, c: float, v: float) -> dict:
@@ -32,7 +33,7 @@ def _ipo_series(breakout_volume: float) -> list[dict]:
 class TestIpoBase:
     def test_breakout_with_volume_triggers(self):
         candles = _ipo_series(breakout_volume=3000)
-        t = detect_ipo_base("NSE:NEWIPO", candles, listed_on=TODAY - timedelta(days=59), today=TODAY)
+        t = detect_ipo_base("NSE:NEWIPO", candles, listed_on=LISTED, today=TODAY)
         assert t is not None
         assert t.setup == "ipo_base"
         assert t.meta["close"] == 131.0
@@ -41,11 +42,11 @@ class TestIpoBase:
 
     def test_breakout_without_volume_does_not_trigger(self):
         candles = _ipo_series(breakout_volume=500)
-        assert detect_ipo_base("NSE:NEWIPO", candles, listed_on=TODAY - timedelta(days=59), today=TODAY) is None
+        assert detect_ipo_base("NSE:NEWIPO", candles, listed_on=LISTED, today=TODAY) is None
 
     def test_listing_too_old_is_filtered(self):
         candles = _ipo_series(breakout_volume=3000)
-        assert detect_ipo_base("NSE:OLD", candles, listed_on=TODAY - timedelta(days=120), today=TODAY) is None
+        assert detect_ipo_base("NSE:OLD", candles, listed_on=TODAY - timedelta(days=130), today=TODAY) is None
 
     def test_listing_too_new_is_filtered(self):
         candles = _ipo_series(breakout_volume=3000)
@@ -54,19 +55,20 @@ class TestIpoBase:
     def test_no_breakout_close_does_not_trigger(self):
         candles = _ipo_series(breakout_volume=3000)
         candles[-1]["close"] = 128
-        assert detect_ipo_base("NSE:NEWIPO", candles, listed_on=TODAY - timedelta(days=59), today=TODAY) is None
+        assert detect_ipo_base("NSE:NEWIPO", candles, listed_on=LISTED, today=TODAY) is None
 
 
 def _darvas_series(breakout_volume: float) -> list[dict]:
-    """~260 sessions: steady uptrend, a 105-110 box that holds 3+ sessions
-    both ways, then a close at 111 (above 110 * 1.005 buffer)."""
+    """~64 sessions (a ~3-month-old listing's whole history): steady uptrend, a
+    105-110 box that holds 3+ sessions both ways, then a close at 111 (above
+    110 * 1.005 buffer)."""
     candles = []
-    start = TODAY - timedelta(days=364)
-    for i in range(240):
+    start = TODAY - timedelta(days=99)
+    for i in range(55):
         day = start + timedelta(days=i)
-        c = 80 + i * 0.1
+        c = 80 + i * 0.2
         candles.append(_candle(day, c - 0.3, c + 0.5, c - 0.6, c, 1000))
-    day = start + timedelta(days=240)
+    day = start + timedelta(days=55)
     candles.append(_candle(day, 105, 110, 104.5, 106, 1000))
     for i, h in enumerate([109, 108.5, 109]):
         candles.append(_candle(day + timedelta(days=i + 1), 106, h, 105.5, 106.5, 1000))
@@ -81,7 +83,7 @@ def _darvas_series(breakout_volume: float) -> list[dict]:
 class TestDarvas:
     def test_breakout_with_volume_triggers(self):
         candles = _darvas_series(breakout_volume=2500)
-        t = detect_darvas("NSE:MOMO", candles, today=TODAY)
+        t = detect_darvas("NSE:NEWIPO", candles, listed_on=LISTED, today=TODAY)
         assert t is not None
         assert t.setup == "darvas"
         assert t.meta["box_top"] == 110.0
@@ -90,13 +92,18 @@ class TestDarvas:
 
     def test_breakout_without_volume_does_not_trigger(self):
         candles = _darvas_series(breakout_volume=1200)
-        assert detect_darvas("NSE:MOMO", candles, today=TODAY) is None
+        assert detect_darvas("NSE:NEWIPO", candles, listed_on=LISTED, today=TODAY) is None
 
     def test_close_under_buffer_does_not_trigger(self):
         candles = _darvas_series(breakout_volume=2500)
         candles[-1]["close"] = 110.4
-        assert detect_darvas("NSE:MOMO", candles, today=TODAY) is None
+        assert detect_darvas("NSE:NEWIPO", candles, listed_on=LISTED, today=TODAY) is None
+
+    def test_listing_outside_age_window_is_filtered(self):
+        candles = _darvas_series(breakout_volume=2500)
+        assert detect_darvas("NSE:OLD", candles, listed_on=TODAY - timedelta(days=400), today=TODAY) is None
+        assert detect_darvas("NSE:FRESH", candles, listed_on=TODAY - timedelta(days=45), today=TODAY) is None
 
     def test_too_little_history_is_skipped(self):
-        candles = _darvas_series(breakout_volume=2500)[:100]
-        assert detect_darvas("NSE:MOMO", candles, today=TODAY) is None
+        candles = _darvas_series(breakout_volume=2500)[:40]
+        assert detect_darvas("NSE:NEWIPO", candles, listed_on=LISTED, today=TODAY) is None

@@ -1,11 +1,13 @@
 name: darvas_box
 strategy: darvas_box
-description: Classic Darvas box breakout with volume confirmation, near 52w highs above 50/200 EMA
+description: Darvas box breakout with volume confirmation, near post-listing highs above 20/50 EMA (recent 3-4 month listings)
 # All params optional; defaults match the setup sheet (conservative end of each range).
 params:
+  min_listing_age_days: 90   # ~3-4 months old (same universe as IPO base)
+  max_listing_age_days: 120
   near_52w_high_pct: 5.0
-  ema_fast: 50
-  ema_slow: 200
+  ema_fast: 20               # scaled down from the 50/200 sheet pair: new listings have <100 sessions
+  ema_slow: 50
   hold_sessions: 3
   box_lookback: 60
   buffer_pct: 0.5        # sheet: 0.5%-1% (default to low end)

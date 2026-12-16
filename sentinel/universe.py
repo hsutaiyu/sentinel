@@ -1,17 +1,12 @@
 """Universe builder: discover which symbols to scan, free and keyless.
 
-Two auto sources, merged with manual overrides:
+The watchlist is one shared universe of recent listings: NSE main-board and SME
+(Emerge) symbols listed 90-120 days ago (~3-4 months old). The NSE equity
+masters carry the listing date, so the window is recomputed every run from the
+CSVs — no persistence needed. Both setups (IPO base + Darvas box) scan it.
 
-- IPO base: NSE equity masters (main board + SME Emerge) carry a listing date;
-  symbols listed 30-90 days ago form the daily IPO-base universe (recomputed
-  every run from the CSV — no persistence needed).
-- Darvas: a weekly momentum scan of 1y daily history across the main board finds
-  names near their 52-week high and above the 50/200-day EMAs. The result is
-  persisted in ``state/universe.yaml`` so the daily job can scan it all week
-  (refreshed at the start of each trading week).
-
-Manual overrides (also in ``state/universe.yaml``) add symbols the auto-builder
-missed or exclude ones you don't want.
+Manual overrides (in ``state/universe.yaml``) add symbols the window missed or
+exclude ones you don't want, per setup.
 """
 
 from __future__ import annotations
@@ -33,6 +28,10 @@ IST = ZoneInfo("Asia/Kolkata")
 
 MAIN_EQUITY_URL = "https://archives.nseindia.com/content/equities/EQUITY_L.csv"
 SME_EQUITY_URL = "https://archives.nseindia.com/emerge/corporates/content/SME_EQUITY_L.csv"
+
+# ~3-4 months old: 3 months ≈ 90 days, 4 months ≈ 120 days.
+NEW_LISTING_MIN_AGE_DAYS = 90
+NEW_LISTING_MAX_AGE_DAYS = 120
 
 _HEADERS = {
     "User-Agent": (
@@ -111,9 +110,9 @@ def fetch_listings() -> list[Listing]:
     return listings
 
 
-def ipo_symbols(
-    min_age_days: int = 30,
-    max_age_days: int = 90,
+def new_listing_symbols(
+    min_age_days: int = NEW_LISTING_MIN_AGE_DAYS,
+    max_age_days: int = NEW_LISTING_MAX_AGE_DAYS,
     today: date | None = None,
 ) -> dict[str, date]:
     """Return ``{sentinel_symbol: listed_on}`` for listings in the age window."""
@@ -123,39 +122,11 @@ def ipo_symbols(
         age = (today - l.listed_on).days
         if min_age_days <= age <= max_age_days:
             out[l.sentinel_symbol] = l.listed_on
-    log.info("IPO universe: %d symbol(s) in the %d-%dd window", len(out), min_age_days, max_age_days)
+    log.info("new-listing universe: %d symbol(s) in the %d-%dd window", len(out), min_age_days, max_age_days)
     return out
 
 
-def momentum_symbols(near_52w_pct: float = 5.0) -> list[str]:
-    """Weekly screen: main-board names near their 52w high and above the 50/200d averages.
-
-    Uses lightweight quotes (year high + 50/200d averages) instead of 1y history,
-    so it's ~one request per symbol and doesn't trip Yahoo's rate limiter.
-    (50/200-day simple averages stand in for the 50/200 EMA — negligible for a screen.)
-    """
-    from .candles import download_quotes
-
-    main_board = [l for l in fetch_listings() if l.exchange == "NSE"]
-    symbols = [l.sentinel_symbol for l in main_board]
-    log.info("momentum scan: fetching quotes for %d symbols", len(symbols))
-    quotes = download_quotes(symbols)
-
-    hits: list[str] = []
-    for sym, q in quotes.items():
-        if None in (q["last"], q["year_high"], q["ma50"], q["ma200"]):
-            continue
-        if (
-            q["last"] >= (1 - near_52w_pct / 100) * q["year_high"]
-            and q["last"] > q["ma50"]
-            and q["last"] > q["ma200"]
-        ):
-            hits.append(sym)
-    log.info("momentum scan: %d near-high name(s)", len(hits))
-    return hits
-
-
-# --- state file: manual overrides + weekly Darvas list ---
+# --- state file: manual overrides ---
 
 
 def _load_universe_state(state_dir: str) -> dict:
@@ -169,48 +140,28 @@ def _load_universe_state(state_dir: str) -> dict:
         return {}
 
 
-def _save_universe_state(state_dir: str, state: dict) -> None:
-    path = Path(state_dir) / "universe.yaml"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(yaml.safe_dump(state, sort_keys=False, default_flow_style=False))
-
-
-def load_scan_lists(
-    state_dir: str,
-    momentum_weekday: str = "sun",
-    today: date | None = None,
-) -> dict[str, tuple[list[str], dict[str, date]]]:
+def load_scan_lists(state_dir: str, today: date | None = None) -> dict[str, tuple[list[str], dict[str, date]]]:
     """Build the scan lists for one run.
 
-    Returns ``{"ipo_base": (symbols, {symbol: listed_on}), "darvas": (symbols, {})}``.
+    Returns ``{"ipo_base": (symbols, {symbol: listed_on}), "darvas": (symbols, {symbol: listed_on})}``.
 
-    - ``ipo_base``: auto = today's IPO window, plus ``add`` minus ``exclude``.
-    - ``darvas``: the persisted weekly near-high list (refreshed when today is the
-      momentum weekday), plus ``add`` minus ``exclude``.
+    Both setups scan the same new-listing universe (90-120 day window), each with
+    its own ``add`` / ``exclude`` manual overrides.
     """
     today = today or datetime.now(IST).date()
     state = _load_universe_state(state_dir)
     add = state.get("add") or {}
     exclude = state.get("exclude") or {}
 
-    ipo_listed = ipo_symbols(today=today)
-    if today.strftime("%a").lower() == momentum_weekday.lower():
-        darvas_auto = momentum_symbols()
-        state["darvas_scan_list"] = darvas_auto
-        _save_universe_state(state_dir, state)
-    else:
-        darvas_auto = state.get("darvas_scan_list") or []
+    listed = new_listing_symbols(today=today)
 
-    def _apply(auto_symbols, add_list, excl_list) -> list[str]:
-        s = set(auto_symbols)
+    def _apply(add_list, excl_list) -> tuple[list[str], dict[str, date]]:
+        s = set(listed)
         s.update(add_list or [])
         s.difference_update(excl_list or [])
-        return sorted(s)
-
-    ipo_final = _apply(ipo_listed.keys(), add.get("ipo_base"), exclude.get("ipo_base"))
-    darvas_final = _apply(darvas_auto, add.get("darvas"), exclude.get("darvas"))
+        return sorted(s), {sym: listed[sym] for sym in s if sym in listed}
 
     return {
-        "ipo_base": (ipo_final, {s: ipo_listed[s] for s in ipo_final if s in ipo_listed}),
-        "darvas": (darvas_final, {}),
+        "ipo_base": _apply(add.get("ipo_base"), exclude.get("ipo_base")),
+        "darvas": _apply(add.get("darvas"), exclude.get("darvas")),
     }

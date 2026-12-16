@@ -12,9 +12,9 @@ order placement — just a watcher that follows the playbook.
 
 ```
 [GitHub Actions, ~15:45 IST Mon-Fri]
-   → universe (IPO listings daily · near-52w-high momentum weekly)
+   → universe (recent listings, 90–120d old, from NSE masters)
    → yfinance: 1y daily candles (fresh each run)
-   → entry detectors (IPO base breakout · Darvas box breakout)
+   → entry detectors (IPO base breakout · Darvas box breakout, 20/50 EMA)
    → position tracker (trailing stops · exits)   ← auto-track
    → Telegram (rich alerts + evening digest)
    → state/ committed back to git
@@ -22,14 +22,19 @@ order placement — just a watcher that follows the playbook.
 
 ## The two setups
 
-- **IPO Base Breakout** — recent 30–90 day listings breaking their post-listing
-  high on 2×+ volume, after a tight base with drying-up volume. Trail the stop
-  along the 20-day EMA; exit if the close falls back inside the base.
-- **Darvas Box Breakout** — near-52-week-high names above the 50/200 EMA; a box
-  top/bottom that each hold 3 sessions, then a close above the top on 1.5×+
-  volume. When a new higher box forms, move the stop to its floor.
+Both setups scan the same watchlist: recent listings **3–4 months old (90–120
+days)** from the NSE main board and SME Emerge.
 
-Parameters live in `rules/*.yaml` and default to the setup sheets' values.
+- **IPO Base Breakout** — breaking their post-listing high on 2×+ volume, after
+  a tight base with drying-up volume. Trail the stop along the 20-day EMA; exit
+  if the close falls back inside the base.
+- **Darvas Box Breakout** — near the post-listing high and above the 20/50 EMAs;
+  a box top/bottom that each hold 3 sessions, then a close above the top on
+  1.5×+ volume. When a new higher box forms, move the stop to its floor.
+
+Parameters live in `rules/*.yaml` and default to the setup sheets' values (the
+Darvas EMA pair is scaled down from the sheet's 50/200 to 20/50 because a
+3–4 month-old listing has fewer than 100 sessions of history).
 
 ## Auto-track
 
@@ -67,7 +72,7 @@ sentinel/
   config.py            # env-driven settings (SENTINEL_*)
   main.py              # one-shot EOD runner (universe → candles → detectors → positions → alerts)
   candles.py           # yfinance daily OHLCV download
-  universe.py          # IPO listings + weekly momentum scan + manual overrides
+  universe.py          # recent-listing watchlist (90–120d window) + manual overrides
   strategies.py        # entry detectors (ipo_base_breakout, darvas_box)
   positions.py         # auto-track: trailing stops + exits
   alerts.py            # friendly group Telegram message drafting

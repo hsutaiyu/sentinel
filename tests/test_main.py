@@ -18,7 +18,6 @@ def _run_with_fakes(monkeypatch, tmp_path, trigger=None) -> list[str]:
     class _FakeSettings:
         state_dir = str(tmp_path)
         rules_dir = str(tmp_path)
-        momentum_scan_weekday = "mon"
 
     monkeypatch.setattr(m, "settings", _FakeSettings())
     listed = date(2026, 6, 19)
