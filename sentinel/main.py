@@ -46,9 +46,14 @@ def _run(send: bool) -> list[str]:
     ipo_symbols, ipo_listed = scan_lists["ipo_base"]
     darvas_symbols, darvas_listed = scan_lists["darvas"]
     ipo_listed = {**ipo_listed, **darvas_listed}  # listing dates for every scanned symbol
-    all_symbols = sorted(set(ipo_symbols + darvas_symbols))
-    log.info("scan universe: %d IPO + %d darvas = %d total",
-             len(ipo_symbols), len(darvas_symbols), len(all_symbols))
+
+    # Open positions still need candles even after their stock drops out of the
+    # watchlist (e.g. it ages past the window) so the tracker keeps managing them.
+    positions = load_positions(settings.state_dir)
+    tracked = [p.symbol for p in positions if p.status == "open"]
+    all_symbols = sorted(set(ipo_symbols + darvas_symbols) | set(tracked))
+    log.info("scan universe: %d IPO + %d darvas + %d tracked = %d total",
+             len(ipo_symbols), len(darvas_symbols), len(tracked), len(all_symbols))
 
     # 2. Fresh candles.
     candles = download_candles(all_symbols)
@@ -66,7 +71,6 @@ def _run(send: bool) -> list[str]:
     )
 
     # 4. Positions: open new entries, then check open positions for trailing/exits.
-    positions = load_positions(settings.state_dir)
     opened = open_positions_from_entries(triggers, positions, ipo_listed, today, trail_ema)
     actions = check_positions(positions, candles, today=today)
     save_positions(settings.state_dir, positions)

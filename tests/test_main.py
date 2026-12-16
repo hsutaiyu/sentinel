@@ -69,3 +69,35 @@ def test_run_with_no_triggers_still_digests(monkeypatch, tmp_path):
     assert "📊" in messages[0]
     assert "nothing new" in messages[0]
     assert load_positions(str(tmp_path)) == []
+
+
+def test_open_positions_outside_universe_still_get_candles(monkeypatch, tmp_path):
+    """An open position that aged out of the watchlist must keep being tracked."""
+    from sentinel.positions import Position, save_positions
+
+    save_positions(
+        str(tmp_path),
+        [Position(symbol="NSE:OLDCO", setup="ipo_base", entered_on=date(2026, 11, 2), entry_price=100.0, stop=95.0)],
+    )
+
+    class _FakeSettings:
+        state_dir = str(tmp_path)
+        rules_dir = str(tmp_path)
+
+    seen: list[str] = []
+    monkeypatch.setattr(m, "settings", _FakeSettings())
+    monkeypatch.setattr(
+        m,
+        "load_scan_lists",
+        lambda *a, **k: {
+            "ipo_base": (["NSE:NEWIPO"], {"NSE:NEWIPO": date(2026, 9, 1)}),
+            "darvas": ([], {}),
+        },
+    )
+    monkeypatch.setattr(m, "download_candles", lambda symbols, **k: seen.extend(symbols) or {})
+    monkeypatch.setattr(m, "load_strategy_configs", lambda d: [])
+    monkeypatch.setattr(m, "run_strategy_scan", lambda *a, **k: [])
+
+    m._run(send=False)
+
+    assert seen == ["NSE:NEWIPO", "NSE:OLDCO"]
