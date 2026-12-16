@@ -19,14 +19,14 @@ alerts a shared Telegram group, with auto-tracked positions.
 - **Auto-track** (`positions.py`) — entries auto-open a position and, each day,
   the tracker raises stops / flags exits per the sheets (IPO: trail 20-day EMA +
   exit-inside-base; Darvas: move stop to new box floor).
-- **Universe** (`universe.py`) — one shared watchlist of NSE main-board + SME
-  listings aged 90–120 days, rebuilt daily from the NSE equity masters; manual
-  `add`/`exclude` per setup in `state/universe.yaml`.
+- **Universe** (`universe.py`) — one shared watchlist of NSE main-board listings
+  aged 90–120 days (SME excluded), rebuilt daily from the NSE equity master;
+  manual `add`/`exclude` per setup in `state/universe.yaml`.
 - **Friendly group alerts** (`alerts.py`) — warm, collective voice, actionable
   levels, emoji signposts.
 - **Free deploy** — GitHub Actions cron (`.github/workflows/sentinel.yml`),
   state persisted in git (`state/*.yaml`).
-- **Tests** — 31 passing (`.venv/bin/python -m pytest`).
+- **Tests** — 32 passing (`.venv/bin/python -m pytest`).
 
 ## Run it
 

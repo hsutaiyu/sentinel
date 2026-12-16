@@ -22,8 +22,8 @@ order placement — just a watcher that follows the playbook.
 
 ## The two setups
 
-Both setups scan the same watchlist: recent listings **3–4 months old (90–120
-days)** from the NSE main board and SME Emerge.
+Both setups scan the same watchlist: recent **main-board** listings **3–4 months
+old (90–120 days)** from the NSE equity master. SME Emerge names are excluded.
 
 - **IPO Base Breakout** — breaking their post-listing high on 2×+ volume, after
   a tight base with drying-up volume. Trail the stop along the 20-day EMA; exit

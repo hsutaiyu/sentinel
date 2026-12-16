@@ -4,19 +4,13 @@ from __future__ import annotations
 
 from datetime import date
 
-from sentinel.universe import parse_main_csv, parse_sme_csv
+from sentinel.universe import parse_main_csv
 
 MAIN_CSV = (
     "SYMBOL,NAME OF COMPANY, SERIES, DATE OF LISTING, PAID UP VALUE, MARKET LOT, ISIN NUMBER, FACE VALUE\n"
     "INFY,Infosys Limited,EQ,08-JUN-1993,5,1,INE009A01021,5\n"
     "NEWIPO,Fresh Listing Limited,EQ,10-JUL-2026,10,1,INE123X01011,10\n"
     "BEONLY,Some BE Series Limited,BE,01-JAN-2020,10,1,INE999X01019,10\n"
-)
-
-SME_CSV = (
-    "SYMBOL,NAME_OF_COMPANY,SERIES,DATE_OF_LISTING,PAID_UP_VALUE,ISIN_NUMBER,FACE_VALUE,\n"
-    "OPTIMYSTIX,Optimystix Entertainment India Limited,ST,14-Aug-26,10,INE1JZB01022,10,\n"
-    "PROPSHOP,Propshop Events and Exhibitions Limited,SM,03-Aug-26,10,INE1FFX01018,10,\n"
 )
 
 
@@ -30,14 +24,28 @@ def test_parse_main_csv_filters_to_eq_series():
     assert infy.sentinel_symbol == "NSE:INFY"
 
 
-def test_parse_sme_csv_two_digit_year_dates():
-    listings = parse_sme_csv(SME_CSV)
-    assert len(listings) == 2
-    opt = listings[0]
-    assert opt.symbol == "OPTIMYSTIX"
-    assert opt.listed_on == date(2026, 8, 14)
-    assert opt.exchange == "NSE_SME"
-    assert opt.sentinel_symbol == "NSE:OPTIMYSTIX"  # Yahoo: same .NS suffix
+def test_fetch_listings_skips_sme_master(monkeypatch):
+    """Only the main-board equity master is fetched — no SME Emerge CSV."""
+    import sentinel.universe as universe_mod
+
+    fetched: list[str] = []
+
+    class _Resp:
+        text = MAIN_CSV
+
+        def raise_for_status(self):
+            return None
+
+    def fake_get(url, **kwargs):
+        fetched.append(url)
+        return _Resp()
+
+    monkeypatch.setattr(universe_mod.httpx, "get", fake_get)
+    listings = universe_mod.fetch_listings()
+
+    assert fetched == [universe_mod.MAIN_EQUITY_URL]
+    assert {l.symbol for l in listings} == {"INFY", "NEWIPO"}
+    assert all(l.exchange == "NSE" for l in listings)
 
 
 def test_ipo_age_window():
@@ -55,7 +63,7 @@ def test_ipo_age_window():
 
 
 def test_new_listing_window(monkeypatch):
-    """The watchlist is only listings aged 90-120 days (3-4 months old)."""
+    """The watchlist is only main-board listings aged 90-120 days (3-4 months old)."""
     import sentinel.universe as universe_mod
     from sentinel.universe import Listing, new_listing_symbols
 
@@ -64,8 +72,9 @@ def test_new_listing_window(monkeypatch):
         Listing(symbol="TOONEW", name="N", listed_on=date(2026, 7, 1), exchange="NSE"),  # 47d
         Listing(symbol="EDGE90", name="A", listed_on=date(2026, 5, 19), exchange="NSE"),  # 90d
         Listing(symbol="MID", name="M", listed_on=date(2026, 5, 1), exchange="NSE"),  # 108d
-        Listing(symbol="EDGE120", name="B", listed_on=date(2026, 4, 19), exchange="NSE_SME"),  # 120d
+        Listing(symbol="EDGE120", name="B", listed_on=date(2026, 4, 19), exchange="NSE"),  # 120d
         Listing(symbol="OLD", name="O", listed_on=date(2026, 4, 18), exchange="NSE"),  # 121d
+        Listing(symbol="SMEIPO", name="S", listed_on=date(2026, 5, 1), exchange="NSE_SME"),  # SME: out
     ]
     monkeypatch.setattr(universe_mod, "fetch_listings", lambda: listings)
 
