@@ -16,7 +16,7 @@ positions:
   setup: ipo_base
   entered_on: 2026-12-02
   entry_price: 134.63999938964844
-  stop: 133.53209129710038
+  stop: 134.75792456952433
   status: open
   exited_on: null
   exit_reason: ''
@@ -82,9 +82,9 @@ positions:
   entered_on: 2026-12-09
   entry_price: 2752.0
   stop: 2680.0
-  status: open
-  exited_on: null
-  exit_reason: ''
+  status: exited
+  exited_on: 2026-12-16
+  exit_reason: stopped out
   box_top: 2776.60009765625
   box_bottom: 2680.0
   base_top: null
@@ -95,9 +95,9 @@ positions:
   entered_on: 2026-12-09
   entry_price: 70.7699966430664
   stop: 69.02999877929688
-  status: open
-  exited_on: null
-  exit_reason: ''
+  status: exited
+  exited_on: 2026-12-16
+  exit_reason: stopped out
   box_top: 69.02999877929688
   box_bottom: 63.36000061035156
   base_top: null
