@@ -29,12 +29,12 @@ positions:
   setup: darvas
   entered_on: 2026-12-03
   entry_price: 64.04000091552734
-  stop: 63.380001068115234
+  stop: 65.6500015258789
   status: open
   exited_on: null
   exit_reason: ''
-  box_top: 63.380001068115234
-  box_bottom: 58.58000183105469
+  box_top: 72.0999984741211
+  box_bottom: 65.6500015258789
   base_top: null
   listed_on: null
   trail_ema: 20
