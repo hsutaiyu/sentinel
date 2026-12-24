@@ -345,7 +345,6 @@ def _call_deepseek(
         "messages": messages,
         "tools": tools,
         "tool_choice": tool_choice,
-        "temperature": 0.2,
     }
     resp = httpx.post(
         url,

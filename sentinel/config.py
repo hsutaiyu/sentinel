@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     # --- DeepSeek AI trader (optional experiment) ---
     deepseek_api_key: str = ""
     deepseek_base_url: str = "https://api.deepseek.com"
-    deepseek_model: str = "deepseek-chat"
+    deepseek_model: str = "deepseek-flash"
     ai_time_budget_seconds: int = 300  # hard 5-minute wall-clock deadline
 
     @property

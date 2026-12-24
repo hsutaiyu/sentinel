@@ -225,7 +225,7 @@ def _run(
             ai_run = run_ai_trader(
                 api_key=settings.deepseek_api_key,
                 base_url=getattr(settings, "deepseek_base_url", "https://api.deepseek.com"),
-                model=getattr(settings, "deepseek_model", "deepseek-chat"),
+                model=getattr(settings, "deepseek_model", "deepseek-flash"),
                 time_budget_seconds=float(getattr(settings, "ai_time_budget_seconds", 300)),
                 watchlist_symbols=watchlist_symbols,
                 candles=candles,

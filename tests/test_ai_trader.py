@@ -158,6 +158,7 @@ def test_run_ai_trader_researches_and_locks_trade(monkeypatch, tmp_path):
                     {
                         "message": {
                             "role": "assistant",
+                            "reasoning_content": "Let me inspect NEWIPO's recent daily candles.",
                             "content": None,
                             "tool_calls": [
                                 {
@@ -173,6 +174,9 @@ def test_run_ai_trader_researches_and_locks_trade(monkeypatch, tmp_path):
                     }
                 ]
             }
+        # Verify reasoning_content from thinking mode is preserved in multi-turn history.
+        assistant_msgs = [m for m in kwargs["messages"] if m.get("role") == "assistant"]
+        assert assistant_msgs and assistant_msgs[-1].get("reasoning_content")
         return {
             "choices": [
                 {
@@ -212,7 +216,7 @@ def test_run_ai_trader_researches_and_locks_trade(monkeypatch, tmp_path):
     run = ai_trader.run_ai_trader(
         api_key="sk-test",
         base_url="https://api.deepseek.com",
-        model="deepseek-chat",
+        model="deepseek-flash",
         time_budget_seconds=300,
         watchlist_symbols=["NSE:NEWIPO"],
         candles=candles,
@@ -271,7 +275,7 @@ def test_run_ai_trader_forces_lock_when_deadline_is_close(monkeypatch):
     run = ai_trader.run_ai_trader(
         api_key="sk-test",
         base_url="https://api.deepseek.com",
-        model="deepseek-chat",
+        model="deepseek-flash",
         time_budget_seconds=300,
         watchlist_symbols=["NSE:NEWIPO"],
         candles=candles,
