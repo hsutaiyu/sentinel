@@ -191,21 +191,22 @@ def test_fresh_ipo_high_conviction_retest_and_watch_alerts():
             "box_bottom": 14.51,
             "vol_ratio": 2.54,
             "box_sessions": 3,
+            "age_days": 6,
             "conviction": "high",
         },
     )
     msg_high = entry(high)
-    assert "⚡ <b>PRISMOYO broke out</b>" in msg_high
+    assert "⚡ <b>Fresh IPO (6d) · PRISMOYO broke out</b>" in msg_high
     assert "3-day tight box" in msg_high
     assert "high conviction" in msg_high
 
     low = Trigger(
         setup="fresh_ipo",
         symbol="NSE:ENCUBE",
-        meta={"close": 1103.35, "support": 1079.0, "vol_ratio": 0.74, "conviction": "watch"},
+        meta={"close": 1103.35, "support": 1079.0, "vol_ratio": 0.74, "age_days": 14, "conviction": "watch"},
     )
     msg_watch = watch(low)
-    assert "👀 <b>ENCUBE on watch</b>" in msg_watch
+    assert "👀 <b>Fresh IPO (14d) · ENCUBE on watch</b>" in msg_watch
     assert "1st support near ₹1,079" in msg_watch
 
     retest = Trigger(
@@ -216,10 +217,11 @@ def test_fresh_ipo_high_conviction_retest_and_watch_alerts():
             "support": 1079.0,
             "stop": 1079.0,
             "vol_ratio": 2.4,
+            "age_days": 19,
             "conviction": "high",
             "retest": True,
         },
     )
     msg_retest = entry(retest)
-    assert "🔁 <b>ENCUBE 2nd breakout confirmed</b>" in msg_retest
+    assert "🔁 <b>Fresh IPO (19d) · ENCUBE 2nd breakout confirmed</b>" in msg_retest
     assert "Held 1st support near ₹1,079" in msg_retest

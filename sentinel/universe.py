@@ -1,8 +1,8 @@
 """Universe builder: discover which symbols to scan, free and keyless.
 
 The default watchlist covers recent main-board NSE listings **up to ~4 months
-old (4–120 days)**, with each setup applying its own configured age window from
-``rules/*.yaml`` (e.g. 4–45d for Fresh IPO Mini-Box, 4–120d for IPO Base and
+old (2–120 days)**, with each setup applying its own configured age window from
+``rules/*.yaml`` (e.g. 2–28d for Fresh IPO Mini-Box, 2–120d for IPO Base and
 Darvas Box). SME Emerge names are excluded. The NSE equity master carries the
 listing date, so the window is recomputed every run from the CSV.
 
@@ -30,8 +30,8 @@ IST = ZoneInfo("Asia/Kolkata")
 
 MAIN_EQUITY_URL = "https://archives.nseindia.com/content/equities/EQUITY_L.csv"
 
-# Recent listings up to ~4 months old (4 days through 120 days).
-NEW_LISTING_MIN_AGE_DAYS = 4
+# Recent listings up to ~4 months old (2 days through 120 days).
+NEW_LISTING_MIN_AGE_DAYS = 2
 NEW_LISTING_MAX_AGE_DAYS = 120
 
 DEFAULT_SETUPS = ("fresh_ipo", "ipo_base", "darvas")

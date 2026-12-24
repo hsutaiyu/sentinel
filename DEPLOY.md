@@ -36,7 +36,7 @@ again, and copy the negative-number chat id into the secret.
 
 The schedule in `.github/workflows/sentinel.yml` runs **Mon–Fri at 10:45 UTC
 (16:15 IST)**. Every run rebuilds the watchlist (recent main-board listings up
-to 4 months / 4–120 days old) from the NSE equity master.
+to 4 months / 2–120 days old) from the NSE equity master.
 
 To test immediately: **Actions → sentinel → Run workflow → Run workflow.**
 

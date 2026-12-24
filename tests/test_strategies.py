@@ -50,7 +50,7 @@ class TestIpoBase:
 
     def test_listing_too_new_is_filtered(self):
         candles = _ipo_series(breakout_volume=3000)
-        assert detect_ipo_base("NSE:FRESH", candles, listed_on=TODAY - timedelta(days=2), today=TODAY) is None
+        assert detect_ipo_base("NSE:FRESH", candles, listed_on=TODAY - timedelta(days=1), today=TODAY) is None
 
     def test_no_breakout_close_does_not_trigger(self):
         candles = _ipo_series(breakout_volume=3000)
@@ -102,7 +102,7 @@ class TestDarvas:
     def test_listing_outside_age_window_is_filtered(self):
         candles = _darvas_series(breakout_volume=2500)
         assert detect_darvas("NSE:OLD", candles, listed_on=TODAY - timedelta(days=400), today=TODAY) is None
-        assert detect_darvas("NSE:FRESH", candles, listed_on=TODAY - timedelta(days=2), today=TODAY) is None
+        assert detect_darvas("NSE:FRESH", candles, listed_on=TODAY - timedelta(days=1), today=TODAY) is None
 
     def test_too_little_history_is_skipped(self):
         candles = _darvas_series(breakout_volume=2500)[:40]
@@ -176,6 +176,20 @@ class TestFreshIpoBox:
         assert t.meta["conviction"] == "watch"
         assert t.meta["vol_ratio"] < 1.5
         assert t.meta["support"] == 1079.00
+
+    def test_fresh_ipo_window_is_2_to_28_days(self):
+        from sentinel.strategies import detect_fresh_ipo_box
+
+        candles = [
+            _candle(date(2026, 12, 22), 100, 110, 98, 105, 5_000_000),
+            _candle(date(2026, 12, 23), 105, 109, 103, 107, 1_500_000),
+            _candle(date(2026, 12, 24), 108, 115, 107, 113, 3_500_000),
+        ]
+        # 2 days old -> triggers
+        t_2d = detect_fresh_ipo_box("NSE:DAY2", candles, listed_on=date(2026, 12, 22), today=date(2026, 12, 24))
+        assert t_2d is not None and t_2d.meta["age_days"] == 2
+        # 29 days old -> outside 2-28d window
+        assert detect_fresh_ipo_box("NSE:DAY29", candles, listed_on=date(2026, 11, 25), today=date(2026, 12, 24)) is None
 
 
 def test_retest_watch_confirms_second_leg_breakout(tmp_path):

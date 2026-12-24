@@ -63,14 +63,14 @@ def test_ipo_age_window():
 
 
 def test_new_listing_window(monkeypatch):
-    """The default watchlist is main-board listings up to ~4 months old (4-120 days)."""
+    """The default watchlist is main-board listings up to ~4 months old (2-120 days)."""
     import sentinel.universe as universe_mod
     from sentinel.universe import Listing, new_listing_symbols
 
     today = date(2026, 8, 17)
     listings = [
-        Listing(symbol="TOONEW", name="N", listed_on=date(2026, 8, 15), exchange="NSE"),  # 2d
-        Listing(symbol="FRESH5", name="F", listed_on=date(2026, 8, 12), exchange="NSE"),  # 5d
+        Listing(symbol="TOONEW", name="N", listed_on=date(2026, 8, 16), exchange="NSE"),  # 1d
+        Listing(symbol="FRESH2", name="F", listed_on=date(2026, 8, 15), exchange="NSE"),  # 2d
         Listing(symbol="MID", name="M", listed_on=date(2026, 5, 1), exchange="NSE"),  # 108d
         Listing(symbol="EDGE120", name="B", listed_on=date(2026, 4, 19), exchange="NSE"),  # 120d
         Listing(symbol="OLD", name="O", listed_on=date(2026, 4, 18), exchange="NSE"),  # 121d
@@ -79,8 +79,8 @@ def test_new_listing_window(monkeypatch):
     monkeypatch.setattr(universe_mod, "fetch_listings", lambda: listings)
 
     got = new_listing_symbols(today=today)
-    assert sorted(got) == ["NSE:EDGE120", "NSE:FRESH5", "NSE:MID"]
-    assert got["NSE:FRESH5"] == date(2026, 8, 12)
+    assert sorted(got) == ["NSE:EDGE120", "NSE:FRESH2", "NSE:MID"]
+    assert got["NSE:FRESH2"] == date(2026, 8, 15)
 
 
 def test_load_scan_lists_shares_one_universe_and_applies_overrides(monkeypatch, tmp_path):

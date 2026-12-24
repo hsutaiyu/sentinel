@@ -166,6 +166,7 @@ def check_watches(
                         "vol_ratio": vol_ratio,
                         "volume_mult": volume_mult,
                         "listed_on": w.listed_on,
+                        "age_days": (today - w.listed_on).days if w.listed_on is not None else None,
                         "conviction": "high",
                         "retest": True,
                     },

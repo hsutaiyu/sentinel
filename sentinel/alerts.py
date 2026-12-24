@@ -53,6 +53,10 @@ def _signed_pct(x: float) -> str:
     return f"{x:+.1f}%"
 
 
+def _fresh_tag(age_days: int | None) -> str:
+    return f"Fresh IPO ({age_days}d)" if age_days is not None else "Fresh IPO"
+
+
 def entry(t: Trigger, paper_allocation: float = DEFAULT_ALLOCATION) -> str:
     m = t.meta
     close = float(m["close"])
@@ -66,11 +70,12 @@ def entry(t: Trigger, paper_allocation: float = DEFAULT_ALLOCATION) -> str:
         floor = float(m.get("box_bottom", stop))
         risk_pct = (stop - close) / close * 100 if close > 0 else 0.0
         risk_inr = max(0.0, (close - stop) * qty)
+        tag = _fresh_tag(m.get("age_days"))
         if m.get("retest"):
             support = float(m.get("support", stop))
             return (
-                f"🔁 <b>{sym} 2nd breakout confirmed</b> · {_inr(close)}\n"
-                f"<b>Why:</b> Held 1st support near {_inr(support)} and broke out on {m['vol_ratio']:.1f}× volume (Fresh IPO Box).\n"
+                f"🔁 <b>{tag} · {sym} 2nd breakout confirmed</b> · {_inr(close)}\n"
+                f"<b>Why:</b> Held 1st support near {_inr(support)} and broke out on {m['vol_ratio']:.1f}× volume.\n"
                 f"<b>Paper trade:</b> Buy {qty} share{'s' if qty != 1 else ''} ({_inr(cost)})\n"
                 f"<b>Safety line:</b> {_inr(stop)} ({risk_pct:.1f}% · max risk {_inr(risk_inr)})\n"
                 f"→ Tracking it now · {chart}"
@@ -78,8 +83,8 @@ def entry(t: Trigger, paper_allocation: float = DEFAULT_ALLOCATION) -> str:
         sessions = m.get("box_sessions")
         range_note = f"{sessions}-day tight box" if sessions else "tight post-listing box"
         return (
-            f"⚡ <b>{sym} broke out</b> · {_inr(close)}\n"
-            f"<b>Why:</b> Fresh IPO cleared its {range_note} on {m['vol_ratio']:.1f}× volume (high conviction).\n"
+            f"⚡ <b>{tag} · {sym} broke out</b> · {_inr(close)}\n"
+            f"<b>Why:</b> Cleared its {range_note} on {m['vol_ratio']:.1f}× volume (high conviction).\n"
             f"<b>Paper trade:</b> Buy {qty} share{'s' if qty != 1 else ''} ({_inr(cost)})\n"
             f"<b>Safety line:</b> {_inr(stop)} ({risk_pct:.1f}% · max risk {_inr(risk_inr)}; box floor {_inr(floor)})\n"
             f"→ Tracking it now · {chart}"
@@ -118,8 +123,9 @@ def watch(t: Trigger) -> str:
     support = float(m.get("support", m.get("pivot", close)))
     sym = _sym(t.symbol)
     chart = _chart_link(t.symbol)
+    tag = _fresh_tag(m.get("age_days"))
     return (
-        f"👀 <b>{sym} on watch</b> · {_inr(close)} (lower-probability)\n"
+        f"👀 <b>{tag} · {sym} on watch</b> · {_inr(close)} (lower-probability)\n"
         f"<b>Why:</b> Broke its fresh IPO box on lighter volume ({m['vol_ratio']:.1f}× avg) — not buying blindly yet.\n"
         f"<b>Plan:</b> Watching for a pullback to 1st support near {_inr(support)} and a 2nd breakout on volume.\n"
         f"→ Added to watch list · {chart}"

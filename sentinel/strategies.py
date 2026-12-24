@@ -52,10 +52,10 @@ class Trigger:
 # --- parameter defaults (from the setup sheets + fresh IPO mini-box rules) ---
 
 FRESH_IPO_DEFAULTS: dict[str, Any] = {
-    "min_listing_age_days": 4,  # 4-45 days old: catches brand-new IPOs like 5d-15d boxes
-    "max_listing_age_days": 45,
-    "min_sessions": 4,  # listing day + >=2 box sessions + breakout session
-    "min_box_sessions": 2,
+    "min_listing_age_days": 2,  # 2-28 days old: catches brand-new IPOs right after listing
+    "max_listing_age_days": 28,
+    "min_sessions": 3,  # listing day + >=1 box session + breakout session
+    "min_box_sessions": 1,
     "max_box_sessions": 15,
     "range_max_pct": 0.25,  # tight post-listing mini-box range ceiling
     "close_buffer_pct": 0.0,
@@ -64,7 +64,7 @@ FRESH_IPO_DEFAULTS: dict[str, Any] = {
 }
 
 IPO_DEFAULTS: dict[str, Any] = {
-    "min_listing_age_days": 4,  # up to ~4 months old (candle count gates the 20-session base)
+    "min_listing_age_days": 2,  # up to ~4 months old (candle count gates the 20-session base)
     "max_listing_age_days": 120,
     "base_sessions": 20,  # sheet: tight 2-6 week base
     "dryup_sessions": 5,  # recent sessions whose avg volume must be below base avg
@@ -75,7 +75,7 @@ IPO_DEFAULTS: dict[str, Any] = {
 }
 
 DARVAS_DEFAULTS: dict[str, Any] = {
-    "min_listing_age_days": 4,  # up to ~4 months old (candle count gates 50 EMA history)
+    "min_listing_age_days": 2,  # up to ~4 months old (candle count gates 50 EMA history)
     "max_listing_age_days": 120,
     "near_52w_high_pct": 5.0,  # universe: last close within this % of the 52w high
     "ema_fast": 20,  # scaled down from 50/200: new listings have <100 sessions of history

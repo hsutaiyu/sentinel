@@ -12,7 +12,7 @@ order placement — just a watcher that follows the playbook.
 
 ```
 [GitHub Actions, ~16:15 IST Mon-Fri]
-   → universe (recent main-board listings, up to 4 months / 4–120d old)
+   → universe (recent main-board listings, up to 4 months / 2–120d old)
    → yfinance: 1y daily candles (fresh each run)
    → entry detectors (Fresh IPO mini-box · IPO base · Darvas box) + retest watches
    → position tracker + paper lab + optional DeepSeek AI trader
@@ -23,10 +23,10 @@ order placement — just a watcher that follows the playbook.
 ## The three setups
 
 All setups scan recent **main-board** NSE listings **up to 3–4 months old
-(4–120 days)** from the NSE equity master. SME Emerge names are excluded.
+(2–120 days)** from the NSE equity master. SME Emerge names are excluded.
 
-- **Fresh IPO Mini-Box** (`rules/fresh_ipo_box.yaml`, 4–45 days old) — catches
-  early post-listing breakouts (even 4–15 day old IPOs) clearing a tight mini-box.
+- **Fresh IPO Mini-Box** (`rules/fresh_ipo_box.yaml`, 2–28 days old) — catches
+  early post-listing breakouts (even 2–15 day old IPOs) clearing a tight mini-box.
   - **High conviction** (≥ 1.5× box volume): opens a paper trade immediately
     and trails along the 10-day EMA.
   - **Lower probability** (< 1.5× box volume): posts a **Watch** alert naming
