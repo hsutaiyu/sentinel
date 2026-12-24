@@ -380,6 +380,15 @@ def _execute_research_tool(
     return {"error": f"unknown tool: {name}"}
 
 
+def _trim_text(raw: Any, limit: int) -> str:
+    """Cleanly trim text at a word boundary with '…' instead of cutting mid-word."""
+    text = " ".join(str(raw or "").split())
+    if len(text) <= limit:
+        return text
+    cut = text[: max(1, limit - 1)].rsplit(" ", 1)[0].rstrip(" ,;:-")
+    return f"{cut}…"
+
+
 def _norm_symbol(raw: str) -> str:
     sym = raw.strip().upper()
     if sym and ":" not in sym:
@@ -417,7 +426,7 @@ def apply_ai_decisions(
         p.exited_on = scan_day
         p.exit_price = close
         p.last_price = close
-        p.exit_reason = str(ex.get("reason") or "AI exit").strip()[:160]
+        p.exit_reason = _trim_text(ex.get("reason") or "AI exit", 240)
         del open_by_sym[sym]
         actions.append({"kind": "exit", "position": p})
 
@@ -441,7 +450,7 @@ def apply_ai_decisions(
                 {
                     "kind": "stop_raised",
                     "position": p,
-                    "reason": str(up.get("reason") or "").strip()[:160],
+                    "reason": _trim_text(up.get("reason") or "", 240),
                 }
             )
 
@@ -480,7 +489,7 @@ def apply_ai_decisions(
         if qty <= 0 or cost > cash:
             log.info("AI trader skipped %s (need ₹%.2f, cash ₹%.2f)", sym, cost, cash)
             continue
-        thesis = str(b.get("thesis") or "").strip()[:240]
+        thesis = _trim_text(b.get("thesis") or "", 500)
         pos = Position(
             symbol=sym,
             setup="deepseek",
@@ -497,7 +506,7 @@ def apply_ai_decisions(
         cash -= cost
         opened.append(pos)
 
-    market_note = str(decisions.get("market_note") or "").strip()[:320]
+    market_note = _trim_text(decisions.get("market_note") or "", 600)
     return opened, actions, market_note
 
 
