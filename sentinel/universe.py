@@ -1,9 +1,10 @@
 """Universe builder: discover which symbols to scan, free and keyless.
 
-The watchlist is one shared universe of recent listings: NSE main-board symbols
-listed 90-120 days ago (~3-4 months old). SME Emerge names are excluded. The NSE
-equity master carries the listing date, so the window is recomputed every run
-from the CSV — no persistence needed. Both setups (IPO base + Darvas box) scan it.
+The default watchlist covers recent main-board NSE listings **up to ~4 months
+old (4–120 days)**, with each setup applying its own configured age window from
+``rules/*.yaml`` (e.g. 4–45d for Fresh IPO Mini-Box, 4–120d for IPO Base and
+Darvas Box). SME Emerge names are excluded. The NSE equity master carries the
+listing date, so the window is recomputed every run from the CSV.
 
 Manual overrides (in ``state/universe.yaml``) add symbols the window missed or
 exclude ones you don't want, per setup.
@@ -29,9 +30,11 @@ IST = ZoneInfo("Asia/Kolkata")
 
 MAIN_EQUITY_URL = "https://archives.nseindia.com/content/equities/EQUITY_L.csv"
 
-# ~3-4 months old: 3 months ≈ 90 days, 4 months ≈ 120 days.
-NEW_LISTING_MIN_AGE_DAYS = 90
+# Recent listings up to ~4 months old (4 days through 120 days).
+NEW_LISTING_MIN_AGE_DAYS = 4
 NEW_LISTING_MAX_AGE_DAYS = 120
+
+DEFAULT_SETUPS = ("fresh_ipo", "ipo_base", "darvas")
 
 _FETCH_RETRIES = 3
 _RETRY_DELAY = 2.0
@@ -199,10 +202,11 @@ def load_scan_lists(
     all_listed = {l.sentinel_symbol: l.listed_on for l in listings if l.exchange == "NSE"}
 
     default_window = (NEW_LISTING_MIN_AGE_DAYS, NEW_LISTING_MAX_AGE_DAYS)
+    setup_names = list(dict.fromkeys([*DEFAULT_SETUPS, *windows.keys()]))
     result: dict[str, tuple[list[str], dict[str, date]]] = {}
     manual_adds: dict[str, set[str]] = {}
 
-    for setup in ("ipo_base", "darvas"):
+    for setup in setup_names:
         min_age, max_age = windows.get(setup, default_window)
         in_window = _filter_by_age(all_listed, min_age, max_age, today)
         add_set = set(add.get(setup) or [])

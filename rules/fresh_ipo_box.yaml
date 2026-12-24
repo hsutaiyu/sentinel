@@ -1,0 +1,14 @@
+name: fresh_ipo_box
+strategy: fresh_ipo_box
+description: Fresh IPO Mini-Box Breakout — brand-new listings (4-45 days old) breaking a tight post-listing range, graded by volume conviction (with low-volume retest watch)
+params:
+  min_listing_age_days: 4
+  max_listing_age_days: 45
+  min_sessions: 4            # listing day + at least 2 box days + breakout day
+  min_box_sessions: 2
+  max_box_sessions: 15
+  range_max_pct: 0.25        # max (high/low - 1) over the post-listing mini-box
+  close_buffer_pct: 0.0
+  volume_mult: 1.5           # >= 1.5x box avg = high conviction; < 1.5x = watch for retest
+  trail_ema: 10              # faster 10-day EMA trail suited to fresh IPOs
+cooldown_days: 5

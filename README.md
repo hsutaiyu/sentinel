@@ -12,25 +12,33 @@ order placement — just a watcher that follows the playbook.
 
 ```
 [GitHub Actions, ~16:15 IST Mon-Fri]
-   → universe (recent listings, 90–120d old, from NSE masters)
+   → universe (recent main-board listings, up to 4 months / 4–120d old)
    → yfinance: 1y daily candles (fresh each run)
-   → entry detectors (IPO base breakout · Darvas box breakout, 20/50 EMA)
-   → position tracker (trailing stops · exits)   ← auto-track
-   → Telegram (rich alerts + evening digest)
+   → entry detectors (Fresh IPO mini-box · IPO base · Darvas box) + retest watches
+   → position tracker + paper lab + optional DeepSeek AI trader
+   → Telegram (plain-English alerts, chart links, evening digest, Friday scorecard)
    → state/ committed back to git
 ```
 
-## The two setups
+## The three setups
 
-Both setups scan the same watchlist: recent **main-board** listings **3–4 months
-old (90–120 days)** from the NSE equity master. SME Emerge names are excluded.
+All setups scan recent **main-board** NSE listings **up to 3–4 months old
+(4–120 days)** from the NSE equity master. SME Emerge names are excluded.
 
-- **IPO Base Breakout** — breaking their post-listing high on 2×+ volume, after
-  a tight base with drying-up volume. Trail the stop along the 20-day EMA; exit
-  if the close falls back inside the base.
-- **Darvas Box Breakout** — near the post-listing high and above the 20/50 EMAs;
-  a box top/bottom that each hold 3 sessions, then a close above the top on
-  1.5×+ volume. When a new higher box forms, move the stop to its floor.
+- **Fresh IPO Mini-Box** (`rules/fresh_ipo_box.yaml`, 4–45 days old) — catches
+  early post-listing breakouts (even 4–15 day old IPOs) clearing a tight mini-box.
+  - **High conviction** (≥ 1.5× box volume): opens a paper trade immediately
+    and trails along the 10-day EMA.
+  - **Lower probability** (< 1.5× box volume): posts a **Watch** alert naming
+    the 1st support level and tracks it for a pullback + 2nd breakout on volume.
+- **IPO Base Breakout** (`rules/ipo_base_breakout.yaml`, up to 120 days old) —
+  breaking their post-listing high on 2×+ volume after a tight 20-session base
+  with drying-up volume. Trails along the 20-day EMA; exits if the close falls
+  back inside the base.
+- **Darvas Box Breakout** (`rules/darvas_box.yaml`, up to 120 days old) — near
+  the post-listing high and above the 20/50 EMAs; a box top/bottom that each
+  hold 3 sessions, then a close above the top on 1.5×+ volume. When a new
+  higher box forms, moves the stop to its floor.
 
 Parameters live in `rules/*.yaml` and default to the setup sheets' values (the
 Darvas EMA pair is scaled down from the sheet's 50/200 to 20/50 because a
@@ -100,6 +108,7 @@ sentinel/
   universe.py          # recent-listing watchlist (90–120d window) + manual overrides
   strategies.py        # entry detectors (ipo_base_breakout, darvas_box)
   positions.py         # auto-track: trailing stops, realistic exit fills, atomic YAML
+  watches.py           # low-volume breakout watch list + 2nd-leg retest tracker
   paper.py             # virtual portfolio sizing, P&L, and weekly scorecard math
   ai_tools.py          # live research tools (candles, fundamentals, web search, fetch)
   ai_trader.py         # timed 5-min DeepSeek AI trader competitor + AI ledger

@@ -18,6 +18,7 @@ import asyncio
 import logging
 import sys
 from datetime import date, datetime
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from . import alerts
@@ -35,6 +36,7 @@ from .positions import (
 )
 from .strategies import (
     DARVAS_DEFAULTS,
+    FRESH_IPO_DEFAULTS,
     IPO_DEFAULTS,
     STRATEGY_SETUPS,
     StrategyConfig,
@@ -42,6 +44,7 @@ from .strategies import (
     run_strategy_scan,
 )
 from .universe import fetch_listings, load_scan_lists
+from .watches import check_watches, load_watches, register_watches, save_watches
 
 log = logging.getLogger("sentinel")
 IST = ZoneInfo("Asia/Kolkata")
@@ -60,7 +63,11 @@ async def _send_all(notifier: TelegramNotifier, messages: list[str]) -> bool:
 
 def _age_windows_from_configs(configs: list[StrategyConfig]) -> dict[str, tuple[int, int]]:
     """Extract per-setup listing age windows from loaded strategy YAML configs."""
-    defaults = {"ipo_base": IPO_DEFAULTS, "darvas": DARVAS_DEFAULTS}
+    defaults = {
+        "fresh_ipo": FRESH_IPO_DEFAULTS,
+        "ipo_base": IPO_DEFAULTS,
+        "darvas": DARVAS_DEFAULTS,
+    }
     windows: dict[str, tuple[int, int]] = {}
     for cfg in configs:
         setup = STRATEGY_SETUPS.get(cfg.strategy)
@@ -98,32 +105,40 @@ def _run(
     # 1. Load strategy configs first so universe age windows & position rules match YAML.
     configs = load_strategy_configs(settings.rules_dir)
     age_windows = _age_windows_from_configs(configs)
+    fresh_params = next((c.params for c in configs if c.strategy == "fresh_ipo_box"), {})
     ipo_params = next((c.params for c in configs if c.strategy == "ipo_base_breakout"), {})
     darvas_params = next((c.params for c in configs if c.strategy == "darvas_box"), {})
+    fresh_trail_ema = int(fresh_params.get("trail_ema", FRESH_IPO_DEFAULTS["trail_ema"]))
+    fresh_vol_mult = float(fresh_params.get("volume_mult", FRESH_IPO_DEFAULTS["volume_mult"]))
     trail_ema = int(ipo_params.get("trail_ema", 20))
 
     # 2. Universe (recent listings per configured age windows + manual overrides).
     scan_lists = load_scan_lists(settings.state_dir, today=today, age_windows=age_windows)
     nse_ok = getattr(scan_lists, "nse_ok", True)
     manual_adds = getattr(scan_lists, "manual_adds", None)
+    fresh_symbols, fresh_listed = scan_lists.get("fresh_ipo", ([], {}))
     ipo_symbols, ipo_listed = scan_lists["ipo_base"]
     darvas_symbols, darvas_listed = scan_lists["darvas"]
-    ipo_listed = {**ipo_listed, **darvas_listed}  # listing dates for every scanned symbol
+    ipo_listed = {**fresh_listed, **ipo_listed, **darvas_listed}  # listing dates for every scanned symbol
 
-    # Open positions (both mechanical and AI) still need candles even after their
-    # stock drops out of the watchlist so trailing stops keep working.
+    # Open positions (mechanical + AI) and active watches still need candles even
+    # after their stock ages out of the watchlist.
     positions = load_positions(settings.state_dir)
     ai_positions = load_ai_positions(settings.state_dir)
+    watches = load_watches(settings.state_dir)
     last_seen = load_last_candle_date(settings.state_dir)
     tracked = [p.symbol for p in positions if p.status == "open"]
     ai_tracked = [p.symbol for p in ai_positions if p.status == "open"]
-    watchlist_symbols = sorted(set(ipo_symbols + darvas_symbols))
-    all_symbols = sorted(set(watchlist_symbols) | set(tracked) | set(ai_tracked))
+    watched_symbols = [w.symbol for w in watches]
+    watchlist_symbols = sorted(set(fresh_symbols + ipo_symbols + darvas_symbols))
+    all_symbols = sorted(set(watchlist_symbols) | set(tracked) | set(ai_tracked) | set(watched_symbols))
     log.info(
-        "scan universe: %d IPO + %d darvas + %d tracked + %d AI tracked = %d total",
+        "scan universe: %d fresh_ipo + %d IPO + %d darvas + %d tracked + %d watched + %d AI = %d total",
+        len(fresh_symbols),
         len(ipo_symbols),
         len(darvas_symbols),
         len(tracked),
+        len(watched_symbols),
         len(ai_tracked),
         len(all_symbols),
     )
@@ -153,24 +168,37 @@ def _run(
 
     scan_day = latest_date or today
 
-    # 4. Entry scan.
-    triggers = run_strategy_scan(
+    # 4. Entry scan + retest watch checks.
+    raw_triggers = run_strategy_scan(
         configs,
-        {"ipo_base": ipo_symbols, "darvas": darvas_symbols},
+        {"fresh_ipo": fresh_symbols, "ipo_base": ipo_symbols, "darvas": darvas_symbols},
         candles,
         ipo_listed,
         today=scan_day,
         manual_symbols_by_setup=manual_adds,
     )
+    watches, retest_triggers = check_watches(watches, candles, today=scan_day, volume_mult=fresh_vol_mult)
+    triggers = [t for t in raw_triggers if t.meta.get("conviction") != "watch"] + retest_triggers
+    watch_candidates = [t for t in raw_triggers if t.meta.get("conviction") == "watch"]
 
-    # 5. Positions: open new entries, then check open positions for trailing/exits.
+    # 5. Positions: open new entries, register new watches, then check open positions.
     paper_capital = float(getattr(settings, "paper_capital", DEFAULT_CAPITAL))
     paper_allocation = float(getattr(settings, "paper_allocation", DEFAULT_ALLOCATION))
     opened = open_positions_from_entries(
-        triggers, positions, ipo_listed, scan_day, trail_ema, paper_allocation=paper_allocation
+        triggers,
+        positions,
+        ipo_listed,
+        scan_day,
+        trail_ema,
+        paper_allocation=paper_allocation,
+        fresh_trail_ema=fresh_trail_ema,
     )
+    open_keys = {p.key for p in positions if p.status == "open"}
+    new_watches = register_watches(watch_candidates, watches, open_keys, scan_day)
     actions = check_positions(positions, candles, today=scan_day, darvas_params=darvas_params)
     save_positions(settings.state_dir, positions, last_candle_date=latest_date or last_seen)
+    if watches or (Path(settings.state_dir) / "watches.yaml").exists():
+        save_watches(settings.state_dir, watches)
 
     # 6. Build messages (surface degraded upstream fetches instead of hiding them).
     warnings: list[str] = []
@@ -244,6 +272,8 @@ def _run(
     messages: list[str] = []
     for t in opened:
         messages.append(alerts.entry(t, paper_allocation=paper_allocation))
+    for w in new_watches:
+        messages.append(alerts.watch(w))
     for a in actions:
         messages.append(alerts.position_action(a, paper_allocation=paper_allocation))
     messages.extend(ai_messages)
@@ -259,6 +289,7 @@ def _run(
             open_count,
             warning=warning_text,
             paper=paper,
+            watched=len(new_watches),
         )
     )
     # Every Friday, include the weekly paper-trading report card (with AI head-to-head).

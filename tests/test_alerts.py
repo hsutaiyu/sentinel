@@ -176,3 +176,50 @@ def test_weekly_scorecard_renders_portfolio_and_setups():
     assert "₹101,700" in msg
     assert "IPO Base" in msg and "Darvas Box" in msg
     assert "INFY (Darvas Box)" in msg
+
+
+def test_fresh_ipo_high_conviction_retest_and_watch_alerts():
+    from sentinel.alerts import watch
+
+    high = Trigger(
+        setup="fresh_ipo",
+        symbol="NSE:PRISMOYO",
+        meta={
+            "close": 17.23,
+            "pivot": 16.20,
+            "stop": 14.93,
+            "box_bottom": 14.51,
+            "vol_ratio": 2.54,
+            "box_sessions": 3,
+            "conviction": "high",
+        },
+    )
+    msg_high = entry(high)
+    assert "⚡ <b>PRISMOYO broke out</b>" in msg_high
+    assert "3-day tight box" in msg_high
+    assert "high conviction" in msg_high
+
+    low = Trigger(
+        setup="fresh_ipo",
+        symbol="NSE:ENCUBE",
+        meta={"close": 1103.35, "support": 1079.0, "vol_ratio": 0.74, "conviction": "watch"},
+    )
+    msg_watch = watch(low)
+    assert "👀 <b>ENCUBE on watch</b>" in msg_watch
+    assert "1st support near ₹1,079" in msg_watch
+
+    retest = Trigger(
+        setup="fresh_ipo",
+        symbol="NSE:ENCUBE",
+        meta={
+            "close": 1132.0,
+            "support": 1079.0,
+            "stop": 1079.0,
+            "vol_ratio": 2.4,
+            "conviction": "high",
+            "retest": True,
+        },
+    )
+    msg_retest = entry(retest)
+    assert "🔁 <b>ENCUBE 2nd breakout confirmed</b>" in msg_retest
+    assert "Held 1st support near ₹1,079" in msg_retest

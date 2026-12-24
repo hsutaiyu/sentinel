@@ -63,14 +63,14 @@ def test_ipo_age_window():
 
 
 def test_new_listing_window(monkeypatch):
-    """The watchlist is only main-board listings aged 90-120 days (3-4 months old)."""
+    """The default watchlist is main-board listings up to ~4 months old (4-120 days)."""
     import sentinel.universe as universe_mod
     from sentinel.universe import Listing, new_listing_symbols
 
     today = date(2026, 8, 17)
     listings = [
-        Listing(symbol="TOONEW", name="N", listed_on=date(2026, 7, 1), exchange="NSE"),  # 47d
-        Listing(symbol="EDGE90", name="A", listed_on=date(2026, 5, 19), exchange="NSE"),  # 90d
+        Listing(symbol="TOONEW", name="N", listed_on=date(2026, 8, 15), exchange="NSE"),  # 2d
+        Listing(symbol="FRESH5", name="F", listed_on=date(2026, 8, 12), exchange="NSE"),  # 5d
         Listing(symbol="MID", name="M", listed_on=date(2026, 5, 1), exchange="NSE"),  # 108d
         Listing(symbol="EDGE120", name="B", listed_on=date(2026, 4, 19), exchange="NSE"),  # 120d
         Listing(symbol="OLD", name="O", listed_on=date(2026, 4, 18), exchange="NSE"),  # 121d
@@ -79,8 +79,8 @@ def test_new_listing_window(monkeypatch):
     monkeypatch.setattr(universe_mod, "fetch_listings", lambda: listings)
 
     got = new_listing_symbols(today=today)
-    assert sorted(got) == ["NSE:EDGE120", "NSE:EDGE90", "NSE:MID"]
-    assert got["NSE:EDGE90"] == date(2026, 5, 19)
+    assert sorted(got) == ["NSE:EDGE120", "NSE:FRESH5", "NSE:MID"]
+    assert got["NSE:FRESH5"] == date(2026, 8, 12)
 
 
 def test_load_scan_lists_shares_one_universe_and_applies_overrides(monkeypatch, tmp_path):
@@ -105,7 +105,7 @@ def test_load_scan_lists_shares_one_universe_and_applies_overrides(monkeypatch, 
     assert ipo_map == {"NSE:AAA": listed, "NSE:BBB": listed}
     assert darvas_map == {"NSE:AAA": listed}
     assert lists.nse_ok is True
-    assert lists.manual_adds == {"ipo_base": {"NSE:MANUAL"}, "darvas": set()}
+    assert lists.manual_adds == {"fresh_ipo": set(), "ipo_base": {"NSE:MANUAL"}, "darvas": set()}
 
 
 def test_load_scan_lists_respects_custom_age_windows_and_preserves_manual_listing_date(monkeypatch, tmp_path):

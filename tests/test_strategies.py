@@ -50,7 +50,7 @@ class TestIpoBase:
 
     def test_listing_too_new_is_filtered(self):
         candles = _ipo_series(breakout_volume=3000)
-        assert detect_ipo_base("NSE:FRESH", candles, listed_on=TODAY - timedelta(days=10), today=TODAY) is None
+        assert detect_ipo_base("NSE:FRESH", candles, listed_on=TODAY - timedelta(days=2), today=TODAY) is None
 
     def test_no_breakout_close_does_not_trigger(self):
         candles = _ipo_series(breakout_volume=3000)
@@ -102,7 +102,7 @@ class TestDarvas:
     def test_listing_outside_age_window_is_filtered(self):
         candles = _darvas_series(breakout_volume=2500)
         assert detect_darvas("NSE:OLD", candles, listed_on=TODAY - timedelta(days=400), today=TODAY) is None
-        assert detect_darvas("NSE:FRESH", candles, listed_on=TODAY - timedelta(days=45), today=TODAY) is None
+        assert detect_darvas("NSE:FRESH", candles, listed_on=TODAY - timedelta(days=2), today=TODAY) is None
 
     def test_too_little_history_is_skipped(self):
         candles = _darvas_series(breakout_volume=2500)[:40]
@@ -131,3 +131,97 @@ def test_ipo_manual_override_bypasses_age_gate():
     t = detect_ipo_base("NSE:MANUAL", candles, listed_on=None, today=TODAY, bypass_age_gate=True)
     assert t is not None
     assert t.meta["age_days"] is None
+
+
+class TestFreshIpoBox:
+    def test_real_prismoyo_triggers_high_conviction_breakout(self):
+        """Real Dec 18-24, 2026 PRISMOYO candles: 5-day IPO breaking tight box on 2.5x volume."""
+        from sentinel.strategies import detect_fresh_ipo_box
+
+        candles = [
+            _candle(date(2026, 12, 18), 13.50, 16.20, 13.50, 14.68, 816_776_022),
+            _candle(date(2026, 12, 21), 15.20, 15.60, 14.51, 15.10, 735_907_694),
+            _candle(date(2026, 12, 22), 15.30, 15.70, 14.76, 15.11, 325_089_996),
+            _candle(date(2026, 12, 23), 15.15, 15.37, 14.76, 15.07, 204_507_744),
+            _candle(date(2026, 12, 24), 15.40, 17.85, 14.93, 17.23, 1_073_255_209),
+        ]
+        t = detect_fresh_ipo_box("NSE:PRISMOYO", candles, listed_on=date(2026, 12, 18), today=date(2026, 12, 24))
+        assert t is not None
+        assert t.setup == "fresh_ipo"
+        assert t.meta["conviction"] == "high"
+        assert t.meta["vol_ratio"] > 2.0
+        assert t.meta["pivot"] == 16.20
+        assert t.meta["stop"] == 14.93
+
+    def test_real_encube_triggers_watch_for_low_volume_breakout(self):
+        """Real Dec 10-24, 2026 ENCUBE candles: 11-day IPO breaking box on light volume -> watch."""
+        from sentinel.strategies import detect_fresh_ipo_box
+
+        candles = [
+            _candle(date(2026, 12, 10), 945.00, 1026.80, 908.00, 996.75, 54_951_690),
+            _candle(date(2026, 12, 11), 991.05, 1014.90, 966.10, 979.70, 13_810_227),
+            _candle(date(2026, 12, 14), 1002.00, 1018.00, 963.10, 971.50, 4_366_514),
+            _candle(date(2026, 12, 15), 978.40, 992.00, 940.30, 958.70, 3_565_928),
+            _candle(date(2026, 12, 16), 955.20, 968.30, 920.05, 930.80, 2_176_485),
+            _candle(date(2026, 12, 17), 924.00, 1016.00, 924.00, 991.90, 6_860_453),
+            _candle(date(2026, 12, 18), 1000.05, 1009.70, 982.15, 994.35, 1_838_694),
+            _candle(date(2026, 12, 21), 996.00, 1051.00, 976.60, 1004.25, 4_505_767),
+            _candle(date(2026, 12, 22), 995.00, 1018.00, 983.15, 1008.55, 1_905_864),
+            _candle(date(2026, 12, 23), 1016.00, 1079.00, 1004.50, 1034.90, 4_564_683),
+            _candle(date(2026, 12, 24), 1040.00, 1116.55, 1021.50, 1103.35, 3_573_881),
+        ]
+        t = detect_fresh_ipo_box("NSE:ENCUBE", candles, listed_on=date(2026, 12, 10), today=date(2026, 12, 24))
+        assert t is not None
+        assert t.setup == "fresh_ipo"
+        assert t.meta["conviction"] == "watch"
+        assert t.meta["vol_ratio"] < 1.5
+        assert t.meta["support"] == 1079.00
+
+
+def test_retest_watch_confirms_second_leg_breakout(tmp_path):
+    from sentinel.strategies import Trigger
+    from sentinel.watches import check_watches, load_watches, register_watches, save_watches
+
+    w_trig = Trigger(
+        setup="fresh_ipo",
+        symbol="NSE:ENCUBE",
+        meta={
+            "pivot": 1079.0,
+            "support": 1079.0,
+            "high": 1116.55,
+            "close": 1103.35,
+            "box_bottom": 920.05,
+            "conviction": "watch",
+            "listed_on": date(2026, 12, 10),
+        },
+    )
+    watches = []
+    added = register_watches([w_trig], watches, open_keys=set(), today=date(2026, 12, 24))
+    assert len(added) == 1
+
+    # Day 1 after watch: pulls back to 1st support (~1085) and holds
+    day1_candles = {
+        "NSE:ENCUBE": [
+            _candle(date(2026, 12, 24), 1040, 1116.55, 1021.5, 1103.35, 3_500_000),
+            _candle(date(2026, 12, 28), 1100, 1105, 1082, 1090, 2_000_000),
+        ]
+    }
+    watches, confirmed = check_watches(watches, day1_candles, today=date(2026, 12, 28))
+    assert confirmed == []
+    assert watches[0].touched_support is True
+
+    # Day 2: breaks above 1116.55 on 2.5x volume -> confirmed 2nd breakout!
+    day2_candles = {
+        "NSE:ENCUBE": [
+            *day1_candles["NSE:ENCUBE"],
+            _candle(date(2026, 12, 29), 1095, 1140, 1092, 1132, 7_500_000),
+        ]
+    }
+    watches, confirmed = check_watches(watches, day2_candles, today=date(2026, 12, 29))
+    assert watches == []
+    assert len(confirmed) == 1
+    assert confirmed[0].meta["retest"] is True
+    assert confirmed[0].meta["conviction"] == "high"
+
+    save_watches(str(tmp_path), watches)
+    assert load_watches(str(tmp_path)) == []

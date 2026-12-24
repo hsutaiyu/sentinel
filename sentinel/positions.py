@@ -140,11 +140,13 @@ def open_positions_from_entries(
     today: date | None = None,
     trail_ema: int = 20,
     paper_allocation: float = DEFAULT_ALLOCATION,
+    fresh_trail_ema: int = 10,
 ) -> list[Trigger]:
     """Open a position for each entry trigger that isn't already open.
 
     Initial stop per the sheet:
-    - IPO: breakout-day low.
+    - Fresh IPO: breakout-day low (fast 10-day EMA trail).
+    - IPO base: breakout-day low (20-day EMA trail).
     - Darvas: box top (tight stop; the box bottom is the wider option).
 
     Returns the subset of ``triggers`` that actually opened a new position, so
@@ -155,11 +157,14 @@ def open_positions_from_entries(
     existing = {p.key for p in positions if p.status == "open"}
     opened: list[Trigger] = []
     for t in triggers:
+        if t.meta.get("conviction") == "watch":
+            continue
         if (t.symbol, t.setup) in existing:
             continue
         m = t.meta
-        if t.setup == "ipo_base":
+        if t.setup in ("ipo_base", "fresh_ipo"):
             close = _r(float(m.get("close", 0.0))) or 0.0
+            ema_period = fresh_trail_ema if t.setup == "fresh_ipo" else trail_ema
             positions.append(
                 Position(
                     symbol=t.symbol,
@@ -169,9 +174,10 @@ def open_positions_from_entries(
                     stop=_r(m.get("stop", close)) or 0.0,
                     qty=size_position(close, paper_allocation),
                     last_price=close,
+                    box_bottom=_r(m.get("box_bottom")),
                     base_top=_r(m.get("pivot")),
                     listed_on=listed_on_by_symbol.get(t.symbol),
-                    trail_ema=trail_ema,
+                    trail_ema=ema_period,
                 )
             )
         elif t.setup == "darvas":
@@ -225,7 +231,7 @@ def check_positions(
             continue
         if p.setup == "darvas":
             actions.extend(_check_darvas(p, bars, hold_sessions=hold_sessions, box_lookback=box_lookback))
-        elif p.setup == "ipo_base":
+        elif p.setup in ("ipo_base", "fresh_ipo"):
             actions.extend(_check_ipo(p, bars))
     return actions
 

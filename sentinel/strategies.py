@@ -25,14 +25,18 @@ log = logging.getLogger(__name__)
 IST = ZoneInfo("Asia/Kolkata")
 
 # Maps the strategy key in YAML to the setup tag stored on positions/universe.
-STRATEGY_SETUPS = {"ipo_base_breakout": "ipo_base", "darvas_box": "darvas"}
+STRATEGY_SETUPS = {
+    "fresh_ipo_box": "fresh_ipo",
+    "ipo_base_breakout": "ipo_base",
+    "darvas_box": "darvas",
+}
 
 
 class StrategyConfig(BaseModel):
     """A YAML-configured EOD strategy (``rules/*.yaml`` with a ``strategy:`` key)."""
 
     name: str
-    strategy: str  # "ipo_base_breakout" | "darvas_box"
+    strategy: str  # "fresh_ipo_box" | "ipo_base_breakout" | "darvas_box"
     enabled: bool = True
     params: dict[str, Any] = Field(default_factory=dict)
     cooldown_days: int = 5  # retained for compatibility; dedupe is handled by positions now
@@ -40,15 +44,27 @@ class StrategyConfig(BaseModel):
 
 @dataclass
 class Trigger:
-    setup: str  # "ipo_base" | "darvas"
+    setup: str  # "fresh_ipo" | "ipo_base" | "darvas"
     symbol: str
     meta: dict[str, Any] = field(default_factory=dict)
 
 
-# --- parameter defaults (from the setup sheets) ---
+# --- parameter defaults (from the setup sheets + fresh IPO mini-box rules) ---
+
+FRESH_IPO_DEFAULTS: dict[str, Any] = {
+    "min_listing_age_days": 4,  # 4-45 days old: catches brand-new IPOs like 5d-15d boxes
+    "max_listing_age_days": 45,
+    "min_sessions": 4,  # listing day + >=2 box sessions + breakout session
+    "min_box_sessions": 2,
+    "max_box_sessions": 15,
+    "range_max_pct": 0.25,  # tight post-listing mini-box range ceiling
+    "close_buffer_pct": 0.0,
+    "volume_mult": 1.5,  # >= 1.5x box avg = high conviction; < 1.5x = watch for retest
+    "trail_ema": 10,  # faster 10-day EMA trail for fresh IPOs
+}
 
 IPO_DEFAULTS: dict[str, Any] = {
-    "min_listing_age_days": 90,  # ~3-4 months old
+    "min_listing_age_days": 4,  # up to ~4 months old (candle count gates the 20-session base)
     "max_listing_age_days": 120,
     "base_sessions": 20,  # sheet: tight 2-6 week base
     "dryup_sessions": 5,  # recent sessions whose avg volume must be below base avg
@@ -59,7 +75,7 @@ IPO_DEFAULTS: dict[str, Any] = {
 }
 
 DARVAS_DEFAULTS: dict[str, Any] = {
-    "min_listing_age_days": 90,  # ~3-4 months old (same universe as IPO base)
+    "min_listing_age_days": 4,  # up to ~4 months old (candle count gates 50 EMA history)
     "max_listing_age_days": 120,
     "near_52w_high_pct": 5.0,  # universe: last close within this % of the 52w high
     "ema_fast": 20,  # scaled down from 50/200: new listings have <100 sessions of history
@@ -265,7 +281,88 @@ def detect_darvas(
     )
 
 
-_DETECTORS = {"ipo_base_breakout": detect_ipo_base, "darvas_box": detect_darvas}
+def detect_fresh_ipo_box(
+    symbol: str,
+    candles: list[dict],
+    listed_on: date | None,
+    today: date | None = None,
+    *,
+    bypass_age_gate: bool = False,
+    **params: Any,
+) -> Trigger | None:
+    """Fresh IPO Mini-Box Breakout (brand-new 4-45 day listings).
+
+    Catches early post-listing breakouts (like a 5-day or 11-day IPO consolidating
+    inside a tight range after listing day and breaking to a new post-listing high).
+
+    Graded into two conviction tiers based on breakout volume vs. consolidation avg:
+    - ``conviction == "high"``: volume >= ``volume_mult`` x box avg -> opens a trade.
+    - ``conviction == "watch"``: clean price breakout on lighter volume -> watches
+      the old breakout ceiling (1st support) for a pullback and 2nd-leg breakout.
+    """
+    p = {**FRESH_IPO_DEFAULTS, **params}
+    today = today or datetime.now(IST).date()
+    if bypass_age_gate:
+        age = (today - listed_on).days if listed_on is not None else None
+    else:
+        age = _listing_age(listed_on, today, p)
+        if age is None:
+            return None
+    if len(candles) < int(p["min_sessions"]):
+        return None
+
+    last = candles[-1]
+    prior = candles[:-1]
+    # Post-listing consolidation bars (exclude listing-day spike bar at index 0).
+    post_listing = prior[1:]
+    if len(post_listing) < int(p["min_box_sessions"]):
+        return None
+    box_bars = post_listing[-int(p["max_box_sessions"]) :]
+
+    box_low = min(c["low"] for c in box_bars)
+    if box_low <= 0:
+        return None
+    box_top = max(c["high"] for c in box_bars)
+    box_range = box_top / box_low - 1
+    if box_range > float(p["range_max_pct"]):
+        return None
+
+    pivot = max(c["high"] for c in prior)  # post-listing peak (including Day 1)
+    if last["close"] <= pivot * (1 + float(p["close_buffer_pct"]) / 100):
+        return None
+
+    box_avg_vol = _sma([c["volume"] for c in box_bars])
+    if box_avg_vol <= 0:
+        return None
+    vol_ratio = last["volume"] / box_avg_vol
+    conviction = "high" if vol_ratio >= float(p["volume_mult"]) else "watch"
+
+    return Trigger(
+        setup="fresh_ipo",
+        symbol=symbol,
+        meta={
+            "pivot": pivot,
+            "box_top": box_top,
+            "box_bottom": box_low,
+            "close": last["close"],
+            "high": last["high"],
+            "stop": last["low"],
+            "vol_ratio": vol_ratio,
+            "volume_mult": p["volume_mult"],
+            "box_sessions": len(box_bars),
+            "listed_on": listed_on,
+            "age_days": age,
+            "conviction": conviction,
+            "support": pivot,
+        },
+    )
+
+
+_DETECTORS = {
+    "fresh_ipo_box": detect_fresh_ipo_box,
+    "ipo_base_breakout": detect_ipo_base,
+    "darvas_box": detect_darvas,
+}
 
 
 def load_strategy_configs(rules_dir: str | Path) -> list[StrategyConfig]:
