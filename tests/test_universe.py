@@ -104,3 +104,56 @@ def test_load_scan_lists_shares_one_universe_and_applies_overrides(monkeypatch, 
     assert darvas_symbols == ["NSE:AAA"]
     assert ipo_map == {"NSE:AAA": listed, "NSE:BBB": listed}
     assert darvas_map == {"NSE:AAA": listed}
+    assert lists.nse_ok is True
+    assert lists.manual_adds == {"ipo_base": {"NSE:MANUAL"}, "darvas": set()}
+
+
+def test_load_scan_lists_respects_custom_age_windows_and_preserves_manual_listing_date(monkeypatch, tmp_path):
+    import sentinel.universe as universe_mod
+    from sentinel.universe import Listing, load_scan_lists
+
+    today = date(2026, 8, 17)
+    old_date = date(2025, 1, 1)  # ~593d old (outside 90-120d)
+    mid_date = date(2026, 4, 1)  # 138d old (inside 90-150d, outside 90-120d)
+    monkeypatch.setattr(
+        universe_mod,
+        "fetch_listings",
+        lambda: [Listing("OLD", "Old Co", old_date, "NSE"), Listing("MID", "Mid Co", mid_date, "NSE")],
+    )
+    (tmp_path / "universe.yaml").write_text("add:\n  ipo_base: [NSE:OLD]\n  darvas: []\n")
+
+    lists = load_scan_lists(
+        str(tmp_path),
+        today=today,
+        age_windows={"ipo_base": (90, 120), "darvas": (90, 150)},
+    )
+    ipo_syms, ipo_map = lists["ipo_base"]
+    darvas_syms, darvas_map = lists["darvas"]
+    assert ipo_syms == ["NSE:OLD"]
+    assert ipo_map == {"NSE:OLD": old_date}
+    assert darvas_syms == ["NSE:MID"]
+    assert darvas_map == {"NSE:MID": mid_date}
+
+
+def test_fetch_listings_retries_before_succeeding(monkeypatch):
+    import sentinel.universe as universe_mod
+
+    calls = {"n": 0}
+
+    class _Resp:
+        text = MAIN_CSV
+
+        def raise_for_status(self):
+            return None
+
+    def flaky_get(url, **kwargs):
+        calls["n"] += 1
+        if calls["n"] < 2:
+            raise RuntimeError("transient timeout")
+        return _Resp()
+
+    monkeypatch.setattr(universe_mod.httpx, "get", flaky_get)
+    monkeypatch.setattr(universe_mod.time, "sleep", lambda _: None)
+    listings = universe_mod.fetch_listings()
+    assert calls["n"] == 2
+    assert {l.symbol for l in listings} == {"INFY", "NEWIPO"}

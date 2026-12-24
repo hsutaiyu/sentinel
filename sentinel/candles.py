@@ -29,12 +29,13 @@ def download_history(ysymbols: list[str], period: str) -> dict:
     import yfinance as yf
 
     out: dict = {}
-    for i in range(0, len(ysymbols), _BATCH):
-        chunk = ysymbols[i : i + _BATCH]
+    total = len(ysymbols)
+    for i in range(0, total, _BATCH):
+        pending = list(ysymbols[i : i + _BATCH])
         for attempt in range(1, _RETRIES + 1):
             try:
                 df = yf.download(
-                    chunk,
+                    pending,
                     period=period,
                     interval="1d",
                     group_by="ticker",
@@ -43,26 +44,43 @@ def download_history(ysymbols: list[str], period: str) -> dict:
                     auto_adjust=False,
                 )
             except Exception as exc:  # noqa: BLE001
-                log.warning("chunk download failed (attempt %d/%d): %s", attempt, _RETRIES, exc)
-                time.sleep(_CHUNK_DELAY * attempt)
+                log.warning(
+                    "chunk download failed for %d symbol(s) (attempt %d/%d): %s",
+                    len(pending),
+                    attempt,
+                    _RETRIES,
+                    exc,
+                )
+                if attempt < _RETRIES:
+                    time.sleep(_CHUNK_DELAY * attempt)
                 continue
             multi = isinstance(df.columns, pd.MultiIndex)
-            got = 0
-            for ys in chunk:
+            still_missing: list[str] = []
+            for ys in pending:
                 try:
                     sub = df[ys] if multi else df
                 except KeyError:
+                    still_missing.append(ys)
                     continue
                 sub = sub.dropna(subset=["Close"])
                 if not sub.empty:
                     out[ys] = sub
-                    got += 1
-            if got > 0:
+                else:
+                    still_missing.append(ys)
+            if not still_missing:
                 break
-            log.warning("chunk of %d symbol(s) returned no data (attempt %d/%d)",
-                        len(chunk), attempt, _RETRIES)
-            time.sleep(_CHUNK_DELAY * attempt)
-        time.sleep(_CHUNK_DELAY)
+            log.warning(
+                "%d/%d symbol(s) returned no data (attempt %d/%d)",
+                len(still_missing),
+                len(pending),
+                attempt,
+                _RETRIES,
+            )
+            pending = still_missing
+            if attempt < _RETRIES:
+                time.sleep(_CHUNK_DELAY * attempt)
+        if i + _BATCH < total:
+            time.sleep(_CHUNK_DELAY)
     return out
 
 

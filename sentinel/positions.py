@@ -15,13 +15,17 @@ you didn't actually take, delete its entry from that file.
 from __future__ import annotations
 
 import logging
+import os
+import tempfile
 from dataclasses import asdict, dataclass
 from datetime import date, datetime
 from pathlib import Path
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import yaml
 
+from .paper import DEFAULT_ALLOCATION, size_position
 from .strategies import DARVAS_DEFAULTS, Trigger, _ema, _find_box
 
 log = logging.getLogger(__name__)
@@ -31,6 +35,11 @@ IST = ZoneInfo("Asia/Kolkata")
 # Only announce an IPO stop raise once it moves up by at least this much,
 # so a daily EMA tick doesn't spam the group.
 MIN_STOP_RAISE_PCT = 0.5
+
+
+def _r(value: float | None) -> float | None:
+    """Round stored prices to 2 decimals so YAML avoids float32 noise."""
+    return None if value is None else round(float(value), 2)
 
 
 @dataclass
@@ -43,6 +52,10 @@ class Position:
     status: str = "open"  # open | exited
     exited_on: date | None = None
     exit_reason: str = ""
+    # paper trading context
+    qty: int = 0
+    exit_price: float | None = None
+    last_price: float | None = None
     # darvas context
     box_top: float | None = None
     box_bottom: float | None = None
@@ -74,11 +87,49 @@ def load_positions(state_dir: str) -> list[Position]:
     return positions
 
 
-def save_positions(state_dir: str, positions: list[Position]) -> None:
+def load_last_candle_date(state_dir: str) -> date | None:
+    """Return the most recent trading session date already processed, if recorded."""
+    path = Path(state_dir) / "positions.yaml"
+    if not path.exists():
+        return None
+    try:
+        data = yaml.safe_load(path.read_text()) or {}
+    except Exception:  # noqa: BLE001
+        return None
+    val = data.get("last_candle_date")
+    if isinstance(val, datetime):
+        return val.date()
+    if isinstance(val, date):
+        return val
+    return None
+
+
+def save_positions(
+    state_dir: str,
+    positions: list[Position],
+    last_candle_date: date | None = None,
+) -> None:
+    """Atomically write ``positions.yaml`` via a sibling temp file + rename."""
     path = Path(state_dir) / "positions.yaml"
     path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {"positions": [asdict(p) for p in positions]}
-    path.write_text(yaml.safe_dump(payload, sort_keys=False, default_flow_style=False))
+    payload: dict[str, Any] = {}
+    if last_candle_date is not None:
+        payload["last_candle_date"] = last_candle_date
+    payload["positions"] = [asdict(p) for p in positions]
+    content = yaml.safe_dump(payload, sort_keys=False, default_flow_style=False)
+    fd, tmp_name = tempfile.mkstemp(prefix=".positions.", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 def open_positions_from_entries(
@@ -87,6 +138,7 @@ def open_positions_from_entries(
     listed_on_by_symbol: dict[str, date] | None = None,
     today: date | None = None,
     trail_ema: int = 20,
+    paper_allocation: float = DEFAULT_ALLOCATION,
 ) -> list[Trigger]:
     """Open a position for each entry trigger that isn't already open.
 
@@ -106,28 +158,34 @@ def open_positions_from_entries(
             continue
         m = t.meta
         if t.setup == "ipo_base":
+            close = _r(float(m.get("close", 0.0))) or 0.0
             positions.append(
                 Position(
                     symbol=t.symbol,
                     setup=t.setup,
                     entered_on=today,
-                    entry_price=m.get("close", 0.0),
-                    stop=m.get("stop", m.get("close", 0.0)),
-                    base_top=m.get("pivot"),
+                    entry_price=close,
+                    stop=_r(m.get("stop", close)) or 0.0,
+                    qty=size_position(close, paper_allocation),
+                    last_price=close,
+                    base_top=_r(m.get("pivot")),
                     listed_on=listed_on_by_symbol.get(t.symbol),
                     trail_ema=trail_ema,
                 )
             )
         elif t.setup == "darvas":
+            close = _r(float(m.get("close", 0.0))) or 0.0
             positions.append(
                 Position(
                     symbol=t.symbol,
                     setup=t.setup,
                     entered_on=today,
-                    entry_price=m.get("close", 0.0),
-                    stop=m.get("box_top", 0.0),
-                    box_top=m.get("box_top"),
-                    box_bottom=m.get("box_bottom"),
+                    entry_price=close,
+                    stop=_r(m.get("box_top", 0.0)) or 0.0,
+                    qty=size_position(close, paper_allocation),
+                    last_price=close,
+                    box_top=_r(m.get("box_top")),
+                    box_bottom=_r(m.get("box_bottom")),
                 )
             )
         else:
@@ -142,6 +200,7 @@ def check_positions(
     positions: list[Position],
     candles: dict[str, list[dict]],
     today: date | None = None,
+    darvas_params: dict[str, Any] | None = None,
 ) -> list[dict]:
     """Evaluate trailing/exit rules for open positions.
 
@@ -149,6 +208,10 @@ def check_positions(
     mutates ``positions`` in place (raising stops, marking exits).
     """
     today = today or datetime.now(IST).date()
+    dp = {**DARVAS_DEFAULTS, **(darvas_params or {})}
+    hold_sessions = int(dp["hold_sessions"])
+    box_lookback = int(dp["box_lookback"])
+
     actions: list[dict] = []
     for p in positions:
         if p.status != "open":
@@ -160,57 +223,78 @@ def check_positions(
         if bars[-1]["date"] <= p.entered_on:
             continue
         if p.setup == "darvas":
-            actions.extend(_check_darvas(p, bars))
+            actions.extend(_check_darvas(p, bars, hold_sessions=hold_sessions, box_lookback=box_lookback))
         elif p.setup == "ipo_base":
             actions.extend(_check_ipo(p, bars))
     return actions
 
 
-def _check_darvas(p: Position, bars: list[dict]) -> list[dict]:
+def _stop_fill_price(last: dict, stop: float) -> float:
+    """Realistic simulated stop fill: gap-downs fill at open, intraday breaches at stop."""
+    open_price = float(last.get("open", stop))
+    return _r(min(open_price, stop)) or round(stop, 2)
+
+
+def _check_darvas(
+    p: Position,
+    bars: list[dict],
+    hold_sessions: int = DARVAS_DEFAULTS["hold_sessions"],
+    box_lookback: int = DARVAS_DEFAULTS["box_lookback"],
+) -> list[dict]:
     actions: list[dict] = []
     last = bars[-1]
+    p.last_price = _r(last["close"])
 
-    # New higher box -> move stop to the new box floor (never lower).
-    box = _find_box(bars, DARVAS_DEFAULTS["hold_sessions"], DARVAS_DEFAULTS["box_lookback"])
-    if box and p.box_top is not None and box[0] > p.box_top and box[1] > p.stop:
-        p.stop = box[1]
-        p.box_top, p.box_bottom = box
-        actions.append({"kind": "stop_raised", "position": p})
-
-    # Stopped out: price traded through the stop.
+    # 1. Check stop-out FIRST against the existing stop (before raising it for tomorrow).
     if last["low"] < p.stop or last["close"] < p.stop:
         p.status = "exited"
         p.exited_on = last["date"]
         p.exit_reason = "stopped out"
+        p.exit_price = _stop_fill_price(last, p.stop)
         actions.append({"kind": "exit", "position": p})
+        return actions
+
+    # 2. Still open -> if a new higher box formed, move tomorrow's stop to its floor.
+    box = _find_box(bars, hold_sessions, box_lookback)
+    if box and p.box_top is not None and box[0] > p.box_top and box[1] > p.stop:
+        p.stop = _r(box[1]) or p.stop
+        p.box_top, p.box_bottom = _r(box[0]), _r(box[1])
+        actions.append({"kind": "stop_raised", "position": p})
     return actions
 
 
 def _check_ipo(p: Position, bars: list[dict]) -> list[dict]:
     actions: list[dict] = []
     last = bars[-1]
-    closes = [c["close"] for c in bars]
+    p.last_price = _r(last["close"])
 
-    # Trail the stop up along the EMA (never lower).
-    ema = _ema(closes, p.trail_ema)
-    if ema > p.stop and _pct_raise(p.stop, ema) >= MIN_STOP_RAISE_PCT:
-        p.stop = ema
-        actions.append({"kind": "stop_raised", "position": p})
-    elif ema > p.stop:
-        p.stop = ema  # still ratchet up silently if below the announce threshold
-
-    # Exit: close back inside the base (below the pivot).
+    # 1. Check exits FIRST against the existing stop & base pivot (no same-bar look-ahead).
     if p.base_top is not None and last["close"] < p.base_top:
         p.status = "exited"
         p.exited_on = last["date"]
         p.exit_reason = "closed back inside base"
+        p.exit_price = _r(last["close"])
         actions.append({"kind": "exit", "position": p})
-    # Stopped out: price traded through the stop.
-    elif last["low"] < p.stop or last["close"] < p.stop:
+        return actions
+    if last["low"] < p.stop or last["close"] < p.stop:
         p.status = "exited"
         p.exited_on = last["date"]
         p.exit_reason = "stopped out"
+        p.exit_price = _stop_fill_price(last, p.stop)
         actions.append({"kind": "exit", "position": p})
+        return actions
+
+    # 2. Still open -> trail tomorrow's stop up along the EMA (never lower).
+    closes = [c["close"] for c in bars]
+    ema = _ema(closes, p.trail_ema)
+    if ema is None:
+        return actions
+    new_stop = _r(ema)
+    if new_stop is not None and new_stop > p.stop:
+        should_announce = _pct_raise(p.stop, new_stop) >= MIN_STOP_RAISE_PCT
+        p.stop = new_stop
+        if should_announce:
+            actions.append({"kind": "stop_raised", "position": p})
     return actions
 
 

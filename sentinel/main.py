@@ -7,6 +7,8 @@ send friendly alerts + a digest to the Telegram group.
 Usage:
     python -m sentinel             # full run (universe + scan + positions + alerts)
     python -m sentinel --no-send   # dry run: compute everything, persist state, send nothing
+    python -m sentinel --scorecard # print/send the paper-trading scorecard from state/
+    python -m sentinel --doctor    # verify config, rules, state, and upstream reachability
 """
 
 from __future__ import annotations
@@ -14,35 +16,89 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
-from datetime import datetime
+import sys
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 from . import alerts
 from .candles import download_candles
 from .config import settings
 from .notify import TelegramNotifier
-from .positions import check_positions, load_positions, open_positions_from_entries, save_positions
-from .strategies import load_strategy_configs, run_strategy_scan
-from .universe import load_scan_lists
+from .paper import DEFAULT_ALLOCATION, DEFAULT_CAPITAL, summarize_portfolio
+from .positions import (
+    check_positions,
+    load_last_candle_date,
+    load_positions,
+    open_positions_from_entries,
+    save_positions,
+)
+from .strategies import (
+    DARVAS_DEFAULTS,
+    IPO_DEFAULTS,
+    STRATEGY_SETUPS,
+    StrategyConfig,
+    load_strategy_configs,
+    run_strategy_scan,
+)
+from .universe import fetch_listings, load_scan_lists
 
 log = logging.getLogger("sentinel")
 IST = ZoneInfo("Asia/Kolkata")
 
 
-async def _send_all(notifier: TelegramNotifier, messages: list[str]) -> None:
+async def _send_all(notifier: TelegramNotifier, messages: list[str]) -> bool:
+    ok = True
     for m in messages:
         try:
             await notifier.send(m)
         except Exception as exc:  # noqa: BLE001
             log.error("send failed: %s", exc)
+            ok = False
+    return ok
 
 
-def _run(send: bool) -> list[str]:
-    today = datetime.now(IST).date()
+def _age_windows_from_configs(configs: list[StrategyConfig]) -> dict[str, tuple[int, int]]:
+    """Extract per-setup listing age windows from loaded strategy YAML configs."""
+    defaults = {"ipo_base": IPO_DEFAULTS, "darvas": DARVAS_DEFAULTS}
+    windows: dict[str, tuple[int, int]] = {}
+    for cfg in configs:
+        setup = STRATEGY_SETUPS.get(cfg.strategy)
+        if not setup or setup not in defaults:
+            continue
+        d = defaults[setup]
+        min_age = int(cfg.params.get("min_listing_age_days", d["min_listing_age_days"]))
+        max_age = int(cfg.params.get("max_listing_age_days", d["max_listing_age_days"]))
+        windows[setup] = (min_age, max_age)
+    return windows
+
+
+def _latest_candle_date(candles: dict[str, list[dict]]) -> date | None:
+    latest: date | None = None
+    for bars in candles.values():
+        if not bars:
+            continue
+        bar_date = bars[-1]["date"]
+        if latest is None or bar_date > latest:
+            latest = bar_date
+    return latest
+
+
+def _run(send: bool, today: date | None = None, *, force: bool = False) -> list[str]:
+    now_ist = datetime.now(IST)
+    today = today or now_ist.date()
     log.info("sentinel run start — %s", today)
 
-    # 1. Universe (recent listings: both setups share the 90-120d watchlist).
-    scan_lists = load_scan_lists(settings.state_dir, today=today)
+    # 1. Load strategy configs first so universe age windows & position rules match YAML.
+    configs = load_strategy_configs(settings.rules_dir)
+    age_windows = _age_windows_from_configs(configs)
+    ipo_params = next((c.params for c in configs if c.strategy == "ipo_base_breakout"), {})
+    darvas_params = next((c.params for c in configs if c.strategy == "darvas_box"), {})
+    trail_ema = int(ipo_params.get("trail_ema", 20))
+
+    # 2. Universe (recent listings per configured age windows + manual overrides).
+    scan_lists = load_scan_lists(settings.state_dir, today=today, age_windows=age_windows)
+    nse_ok = getattr(scan_lists, "nse_ok", True)
+    manual_adds = getattr(scan_lists, "manual_adds", None)
     ipo_symbols, ipo_listed = scan_lists["ipo_base"]
     darvas_symbols, darvas_listed = scan_lists["darvas"]
     ipo_listed = {**ipo_listed, **darvas_listed}  # listing dates for every scanned symbol
@@ -50,43 +106,101 @@ def _run(send: bool) -> list[str]:
     # Open positions still need candles even after their stock drops out of the
     # watchlist (e.g. it ages past the window) so the tracker keeps managing them.
     positions = load_positions(settings.state_dir)
+    last_seen = load_last_candle_date(settings.state_dir)
     tracked = [p.symbol for p in positions if p.status == "open"]
     all_symbols = sorted(set(ipo_symbols + darvas_symbols) | set(tracked))
-    log.info("scan universe: %d IPO + %d darvas + %d tracked = %d total",
-             len(ipo_symbols), len(darvas_symbols), len(tracked), len(all_symbols))
+    log.info(
+        "scan universe: %d IPO + %d darvas + %d tracked = %d total",
+        len(ipo_symbols),
+        len(darvas_symbols),
+        len(tracked),
+        len(all_symbols),
+    )
 
-    # 2. Fresh candles.
+    # 3. Fresh candles.
     candles = download_candles(all_symbols)
 
-    # 3. Entry scan.
-    configs = load_strategy_configs(settings.rules_dir)
-    ipo_params = next((c.params for c in configs if c.strategy == "ipo_base_breakout"), {})
-    trail_ema = int(ipo_params.get("trail_ema", 20))
+    # Holiday & duplicate-run guard: skip if we already processed this trading
+    # session's candles (or on a first run after 15:00 IST with only yesterday's
+    # bars), while still allowing GitHub Actions crons delayed past midnight IST.
+    latest_date = _latest_candle_date(candles)
+    if not force and latest_date is not None:
+        if last_seen is not None and latest_date <= last_seen:
+            log.info(
+                "already processed candles through %s (latest %s — holiday or duplicate run); skipping",
+                last_seen,
+                latest_date,
+            )
+            return []
+        if last_seen is None and latest_date < today and now_ist.hour >= 15:
+            log.info(
+                "no candles for %s (latest %s — market holiday or data not settled); skipping scan",
+                today,
+                latest_date,
+            )
+            return []
+
+    scan_day = latest_date or today
+
+    # 4. Entry scan.
     triggers = run_strategy_scan(
         configs,
         {"ipo_base": ipo_symbols, "darvas": darvas_symbols},
         candles,
         ipo_listed,
-        today=today,
+        today=scan_day,
+        manual_symbols_by_setup=manual_adds,
     )
 
-    # 4. Positions: open new entries, then check open positions for trailing/exits.
-    opened = open_positions_from_entries(triggers, positions, ipo_listed, today, trail_ema)
-    actions = check_positions(positions, candles, today=today)
-    save_positions(settings.state_dir, positions)
+    # 5. Positions: open new entries, then check open positions for trailing/exits.
+    paper_capital = float(getattr(settings, "paper_capital", DEFAULT_CAPITAL))
+    paper_allocation = float(getattr(settings, "paper_allocation", DEFAULT_ALLOCATION))
+    opened = open_positions_from_entries(
+        triggers, positions, ipo_listed, scan_day, trail_ema, paper_allocation=paper_allocation
+    )
+    actions = check_positions(positions, candles, today=scan_day, darvas_params=darvas_params)
+    save_positions(settings.state_dir, positions, last_candle_date=latest_date or last_seen)
 
-    # 5. Build messages.
+    # 6. Build messages (surface degraded upstream fetches instead of hiding them).
+    warnings: list[str] = []
+    if not nse_ok:
+        warnings.append("couldn't fetch NSE listings today — watchlist may be incomplete")
+    if all_symbols and not candles and not triggers:
+        warnings.append("couldn't download market candles today")
+    warning_text = "; ".join(warnings) if warnings else None
+
+    paper = summarize_portfolio(
+        positions,
+        candles,
+        as_of=scan_day,
+        starting_capital=paper_capital,
+        allocation=paper_allocation,
+    )
+
     messages: list[str] = []
     for t in opened:
-        messages.append(alerts.entry(t))
+        messages.append(alerts.entry(t, paper_allocation=paper_allocation))
     for a in actions:
-        messages.append(alerts.position_action(a))
+        messages.append(alerts.position_action(a, paper_allocation=paper_allocation))
     open_count = sum(1 for p in positions if p.status == "open")
     raised = sum(1 for a in actions if a["kind"] == "stop_raised")
     exited = sum(1 for a in actions if a["kind"] == "exit")
-    messages.append(alerts.digest(today, len(opened), raised, exited, open_count))
+    messages.append(
+        alerts.digest(
+            scan_day,
+            len(opened),
+            raised,
+            exited,
+            open_count,
+            warning=warning_text,
+            paper=paper,
+        )
+    )
+    # Every Friday, include the weekly paper-trading report card.
+    if scan_day.weekday() == 4 and (paper.open_count or paper.closed_count):
+        messages.append(alerts.weekly_scorecard(scan_day, paper))
 
-    # 6. Send (or dry-run log).
+    # 7. Send (or dry-run log).
     if send:
         if not settings.telegram_configured:
             log.error("telegram not configured — nothing sent (set SENTINEL_TELEGRAM_*)")
@@ -101,9 +215,74 @@ def _run(send: bool) -> list[str]:
     return messages
 
 
+def _scorecard(send: bool) -> str:
+    """Build (and optionally send) the current paper-trading scorecard from state/."""
+    today = datetime.now(IST).date()
+    positions = load_positions(settings.state_dir)
+    paper_capital = float(getattr(settings, "paper_capital", DEFAULT_CAPITAL))
+    paper_allocation = float(getattr(settings, "paper_allocation", DEFAULT_ALLOCATION))
+    summary = summarize_portfolio(
+        positions,
+        as_of=today,
+        starting_capital=paper_capital,
+        allocation=paper_allocation,
+    )
+    msg = alerts.weekly_scorecard(today, summary)
+    if send:
+        if not settings.telegram_configured:
+            log.error("telegram not configured — nothing sent (set SENTINEL_TELEGRAM_*)")
+        else:
+            notifier = TelegramNotifier(settings.telegram_bot_token, settings.telegram_chat_id)
+            asyncio.run(_send_all(notifier, [msg]))
+    else:
+        print(msg)
+    return msg
+
+
+def _doctor() -> int:
+    """Verify local config, rules, state, and upstream data sources (no secrets printed)."""
+    ok = True
+
+    def _report(passed: bool, label: str, detail: str) -> None:
+        nonlocal ok
+        if not passed:
+            ok = False
+        mark = "✓" if passed else "✗"
+        print(f"{mark} {label:<14} {detail}")
+
+    configs = load_strategy_configs(settings.rules_dir)
+    _report(bool(configs), "rules", f"{len(configs)} strategy config(s) in {settings.rules_dir}")
+
+    positions = load_positions(settings.state_dir)
+    open_n = sum(1 for p in positions if p.status == "open")
+    _report(True, "state", f"{len(positions)} position(s) ({open_n} open) in {settings.state_dir}")
+
+    _report(
+        settings.telegram_configured,
+        "telegram",
+        "configured (token redacted)" if settings.telegram_configured else "missing SENTINEL_TELEGRAM_*",
+    )
+
+    listings = fetch_listings()
+    _report(bool(listings), "nse master", f"{len(listings)} EQ listing(s)" if listings else "fetch failed")
+
+    sample = download_candles(["NSE:INFY"], period="5d")
+    bars = sample.get("NSE:INFY") or []
+    _report(
+        bool(bars),
+        "yfinance",
+        f"NSE:INFY latest {bars[-1]['date']} close ₹{bars[-1]['close']:.2f}" if bars else "fetch failed",
+    )
+
+    return 0 if ok else 1
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Sentinel daily EOD watcher")
     parser.add_argument("--no-send", action="store_true", help="compute + persist state but send nothing")
+    parser.add_argument("--force", action="store_true", help="run even if latest candle date was already processed")
+    parser.add_argument("--scorecard", action="store_true", help="print/send the paper-trading scorecard from state/")
+    parser.add_argument("--doctor", action="store_true", help="verify rules, state, Telegram, and data sources")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     # httpx logs full request URLs (which embed the Telegram bot token) at INFO —
@@ -113,7 +292,12 @@ def main() -> None:
     # yfinance logs a noisy ERROR per "no data" symbol (illiquid SME names) — our own
     # code already logs a summary for these, so silence yfinance's internal logging.
     logging.getLogger("yfinance").setLevel(logging.CRITICAL)
-    _run(send=not args.no_send)
+    if args.doctor:
+        sys.exit(_doctor())
+    if args.scorecard:
+        _scorecard(send=not args.no_send)
+        return
+    _run(send=not args.no_send, force=args.force)
 
 
 if __name__ == "__main__":

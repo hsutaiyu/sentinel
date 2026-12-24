@@ -1,10 +1,11 @@
-"""Message-drafting tests: friendly, group-facing Telegram alerts."""
+"""Message-drafting tests: friendly, plain-English Telegram alerts & scorecard."""
 
 from __future__ import annotations
 
 from datetime import date
 
-from sentinel.alerts import digest, entry, position_action
+from sentinel.alerts import digest, entry, position_action, weekly_scorecard
+from sentinel.paper import summarize_portfolio
 from sentinel.positions import Position
 from sentinel.strategies import Trigger
 
@@ -23,9 +24,11 @@ def test_ipo_entry_message():
         },
     )
     msg = entry(t)
-    assert "🚀 GYFTR broke out" in msg
+    assert "🚀 <b>GYFTR broke out</b>" in msg
     assert "₹512" in msg and "₹498" in msg
     assert "New high since it listed" in msg
+    assert "Buy 19 shares" in msg
+    assert "tradingview.com/chart/?symbol=NSE%3AGYFTR" in msg
     assert "Tracking it now" in msg
 
 
@@ -36,8 +39,9 @@ def test_darvas_entry_message():
         meta={"box_top": 1840.0, "box_bottom": 1800.0, "close": 1850.0, "vol_ratio": 1.8, "buffer_pct": 0.5},
     )
     msg = entry(t)
-    assert "📦 INFY broke out" in msg
+    assert "📦 <b>INFY broke out</b>" in msg
     assert "₹1,840" in msg and "₹1,800" in msg
+    assert "Buy 5 shares" in msg
     assert "ceiling" in msg
 
 
@@ -53,6 +57,7 @@ def test_stop_raised_darvas():
     )
     msg = position_action({"kind": "stop_raised", "position": p})
     assert "safety line up to ₹1,870" in msg
+    assert "+1.1% locked in" in msg
 
 
 def test_exit_inside_base():
@@ -60,13 +65,18 @@ def test_exit_inside_base():
         symbol="NSE:GYFTR",
         setup="ipo_base",
         entered_on=date(2026, 12, 1),
+        exited_on=date(2026, 12, 6),
         entry_price=512.0,
         stop=510.0,
+        qty=19,
+        exit_price=505.0,
         base_top=508.0,
+        status="exited",
         exit_reason="closed back inside base",
     )
     msg = position_action({"kind": "exit", "position": p})
-    assert "exit" in msg and "₹508" in msg
+    assert "exit @ ₹505" in msg and "₹508" in msg
+    assert "-₹133" in msg and "in 5d" in msg
 
 
 def test_stopped_out_message():
@@ -74,12 +84,35 @@ def test_stopped_out_message():
         symbol="NSE:X",
         setup="darvas",
         entered_on=date(2026, 12, 1),
-        entry_price=110.0,
+        exited_on=date(2026, 12, 3),
+        entry_price=120.0,
         stop=110.0,
+        qty=83,
+        exit_price=110.0,
+        status="exited",
         exit_reason="stopped out",
     )
     msg = position_action({"kind": "exit", "position": p})
-    assert "stopped out at ₹110" in msg
+    assert "🛑 <b>X</b> — stopped out @ ₹110" in msg
+    assert "-₹830" in msg
+
+
+def test_winning_stop_out_uses_green_check():
+    p = Position(
+        symbol="NSE:WIN",
+        setup="ipo_base",
+        entered_on=date(2026, 12, 1),
+        exited_on=date(2026, 12, 15),
+        entry_price=100.0,
+        stop=115.0,
+        qty=100,
+        exit_price=115.0,
+        status="exited",
+        exit_reason="stopped out",
+    )
+    msg = position_action({"kind": "exit", "position": p})
+    assert "✅ <b>WIN</b>" in msg
+    assert "+₹1,500 (+15.0%)" in msg
 
 
 def test_digest():
@@ -94,3 +127,52 @@ def test_digest_singular_when_quiet():
     msg = digest(date(2026, 12, 2), new=0, raised=0, exited=0, open_count=1)
     assert "nothing new" in msg
     assert "1 stock" in msg
+
+
+def test_html_escapes_ampersand_tickers():
+    t = Trigger(
+        setup="darvas",
+        symbol="NSE:M&M",
+        meta={"box_top": 3000.0, "box_bottom": 2900.0, "close": 3025.0, "vol_ratio": 2.0, "buffer_pct": 0.5},
+    )
+    msg = entry(t)
+    assert "M&amp;M broke out" in msg
+    assert "M&M " not in msg
+
+
+def test_digest_includes_warning_when_degraded():
+    msg = digest(date(2026, 12, 2), new=0, raised=0, exited=0, open_count=3, warning="NSE fetch failed")
+    assert "⚠️ NSE fetch failed" in msg
+
+
+def test_weekly_scorecard_renders_portfolio_and_setups():
+    positions = [
+        Position(
+            symbol="NSE:SONA",
+            setup="ipo_base",
+            entered_on=date(2026, 12, 2),
+            exited_on=date(2026, 12, 17),
+            entry_price=100.0,
+            stop=112.0,
+            status="exited",
+            exit_reason="stopped out",
+            qty=100,
+            exit_price=112.0,
+        ),
+        Position(
+            symbol="NSE:INFY",
+            setup="darvas",
+            entered_on=date(2026, 12, 10),
+            entry_price=1000.0,
+            stop=980.0,
+            status="open",
+            qty=10,
+            last_price=1050.0,
+        ),
+    ]
+    summary = summarize_portfolio(positions, as_of=date(2026, 12, 25))
+    msg = weekly_scorecard(date(2026, 12, 25), summary)
+    assert "🏆 <b>Weekly Paper Scorecard</b>" in msg
+    assert "₹101,700" in msg
+    assert "IPO Base" in msg and "Darvas Box" in msg
+    assert "INFY (Darvas Box)" in msg

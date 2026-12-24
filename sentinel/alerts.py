@@ -1,58 +1,127 @@
 """Friendly, group-facing Telegram message drafting.
 
-Sentinel alerts go to a shared group, so the voice is warm and collective ("we")
-and the language is plain — no trader jargon. Each alert is short: what happened,
-the key number, and what to do.
+Sentinel alerts go to a shared group, so the voice is warm, plain, and
+beginner-friendly — no trader jargon. Every alert explains what happened,
+what a simulated paper trade looks like, where the safety line sits, and links
+straight to the chart so everyone can inspect the move in one tap.
 """
 
 from __future__ import annotations
 
+import html
+from datetime import date
+from urllib.parse import quote
+
+from .paper import DEFAULT_ALLOCATION, PaperSummary, evaluate_trade, size_position
 from .positions import Position
 from .strategies import Trigger
 
+_SETUP_LABELS = {"ipo_base": "IPO Base", "darvas": "Darvas Box"}
+
 
 def _sym(symbol: str) -> str:
-    """Strip the 'EXCHANGE:' prefix so friends just see the ticker (e.g. GYFTR)."""
-    return symbol.split(":", 1)[-1]
+    """Strip the 'EXCHANGE:' prefix and HTML-escape for Telegram (e.g. M&M -> M&amp;M)."""
+    return html.escape(symbol.split(":", 1)[-1], quote=False)
+
+
+def _chart_link(symbol: str) -> str:
+    """Clickable TradingView chart link (no login needed)."""
+    tv_symbol = symbol.strip().upper()
+    if ":" not in tv_symbol:
+        tv_symbol = f"NSE:{tv_symbol}"
+    url = f"https://www.tradingview.com/chart/?symbol={quote(tv_symbol, safe='')}"
+    return f'<a href="{url}">View chart</a>'
 
 
 def _inr(x: float) -> str:
     """Format a price in rupees, dropping a redundant '.00' (₹1,850 not ₹1,850.00)."""
-    return f"₹{x:,.2f}".removesuffix(".00")
+    sign = "-" if x < 0 else ""
+    return f"{sign}₹{abs(x):,.2f}".removesuffix(".00")
 
 
-def entry(t: Trigger) -> str:
+def _signed_inr(x: float) -> str:
+    prefix = "+" if x > 0 else ""
+    return f"{prefix}{_inr(x)}"
+
+
+def _signed_pct(x: float) -> str:
+    return f"{x:+.1f}%"
+
+
+def entry(t: Trigger, paper_allocation: float = DEFAULT_ALLOCATION) -> str:
     m = t.meta
+    close = float(m["close"])
+    qty = size_position(close, paper_allocation)
+    cost = round(qty * close, 2)
+    sym = _sym(t.symbol)
+    chart = _chart_link(t.symbol)
+
     if t.setup == "ipo_base":
+        stop = float(m["stop"])
+        risk_pct = (stop - close) / close * 100 if close > 0 else 0.0
+        risk_inr = max(0.0, (close - stop) * qty)
         return (
-            f"🚀 {_sym(t.symbol)} broke out · {_inr(m['close'])}\n"
-            f"New high since it listed, on {m['vol_ratio']:.1f}× usual volume.\n"
-            f"Safety line: {_inr(m['stop'])}.\n"
-            "→ Tracking it now."
+            f"🚀 <b>{sym} broke out</b> · {_inr(close)}\n"
+            f"<b>Why:</b> New high since it listed, on {m['vol_ratio']:.1f}× usual volume (IPO Base).\n"
+            f"<b>Paper trade:</b> Buy {qty} share{'s' if qty != 1 else ''} ({_inr(cost)})\n"
+            f"<b>Safety line:</b> {_inr(stop)} ({risk_pct:.1f}% · max risk {_inr(risk_inr)})\n"
+            f"→ Tracking it now · {chart}"
         )
+
     # darvas
+    stop = float(m["box_top"])
+    floor = float(m["box_bottom"])
+    risk_pct = (stop - close) / close * 100 if close > 0 else 0.0
+    risk_inr = max(0.0, (close - stop) * qty)
     return (
-        f"📦 {_sym(t.symbol)} broke out · {_inr(m['close'])}\n"
-        f"Above its ceiling ({_inr(m['box_top'])}), on {m['vol_ratio']:.1f}× usual volume.\n"
-        f"Safety line: {_inr(m['box_top'])} (or {_inr(m['box_bottom'])} for more room).\n"
-        "→ Tracking it now."
+        f"📦 <b>{sym} broke out</b> · {_inr(close)}\n"
+        f"<b>Why:</b> Broke above its {_inr(stop)} ceiling on {m['vol_ratio']:.1f}× usual volume (Darvas Box).\n"
+        f"<b>Paper trade:</b> Buy {qty} share{'s' if qty != 1 else ''} ({_inr(cost)})\n"
+        f"<b>Safety line:</b> {_inr(stop)} ({risk_pct:.1f}% · max risk {_inr(risk_inr)}; wider floor {_inr(floor)})\n"
+        f"→ Tracking it now · {chart}"
     )
 
 
-def position_action(action: dict) -> str:
+def position_action(action: dict, paper_allocation: float = DEFAULT_ALLOCATION) -> str:
     kind = action["kind"]
     p: Position = action["position"]
+    sym = _sym(p.symbol)
+
     if kind == "stop_raised":
+        vs_entry = ""
+        if p.entry_price > 0:
+            lock_pct = (p.stop - p.entry_price) / p.entry_price * 100
+            if lock_pct >= 0:
+                vs_entry = f" · {_signed_pct(lock_pct)} locked in"
+            else:
+                vs_entry = f" · {lock_pct:.1f}% from entry"
         if p.setup == "darvas":
-            return f"📈 {_sym(p.symbol)} — safety line up to {_inr(p.stop)}"
-        return f"📈 {_sym(p.symbol)} — safety line up to {_inr(p.stop)} ({p.trail_ema}-day trend)"
+            return f"📈 <b>{sym}</b> — safety line up to {_inr(p.stop)}{vs_entry}"
+        return f"📈 <b>{sym}</b> — safety line up to {_inr(p.stop)} ({p.trail_ema}-day trend{vs_entry})"
+
     # exit
+    tr = evaluate_trade(p, allocation=paper_allocation)
+    exit_px = tr.current_price if tr else (p.exit_price or p.stop)
+    pnl_tail = ""
+    if tr is not None:
+        held = f" in {tr.days_held}d" if tr.days_held is not None else ""
+        pnl_tail = f" · <b>{_signed_inr(tr.pnl_inr)} ({_signed_pct(tr.pnl_pct)})</b>{held}"
+
     if p.setup == "ipo_base" and p.exit_reason == "closed back inside base":
-        return f"📉 {_sym(p.symbol)} — exit. Closed back below {_inr(p.base_top)}."
-    return f"🛑 {_sym(p.symbol)} — stopped out at {_inr(p.stop)}"
+        return f"📉 <b>{sym}</b> — exit @ {_inr(exit_px)} (closed back below {_inr(p.base_top or exit_px)}){pnl_tail}"
+    icon = "✅" if (tr is not None and tr.pnl_inr > 0) else "🛑"
+    return f"{icon} <b>{sym}</b> — stopped out @ {_inr(exit_px)}{pnl_tail}"
 
 
-def digest(day, new: int, raised: int, exited: int, open_count: int) -> str:
+def digest(
+    day: date,
+    new: int,
+    raised: int,
+    exited: int,
+    open_count: int,
+    warning: str | None = None,
+    paper: PaperSummary | None = None,
+) -> str:
     parts: list[str] = []
     if new:
         parts.append(f"{new} alert{'s' if new != 1 else ''}")
@@ -61,8 +130,72 @@ def digest(day, new: int, raised: int, exited: int, open_count: int) -> str:
     if exited:
         parts.append(f"{exited} exit{'s' if exited != 1 else ''}")
     summary = " · ".join(parts) if parts else "nothing new"
-    return (
-        f"📊 {day:%a %d %b}\n"
-        f"{summary}\n"
-        f"Watching {open_count} stock{'s' if open_count != 1 else ''}"
-    )
+
+    watching = f"Watching {open_count} stock{'s' if open_count != 1 else ''}"
+    if paper is not None and (paper.open_count or paper.closed_count):
+        watching += f" · Paper P&amp;L: {_signed_inr(paper.total_pnl)} ({_signed_pct(paper.total_return_pct)})"
+
+    lines = [
+        f"📊 <b>{day:%a %d %b}</b>",
+        summary,
+        watching,
+    ]
+    if warning:
+        lines.append(f"⚠️ {html.escape(warning, quote=False)}")
+    return "\n".join(lines)
+
+
+def weekly_scorecard(day: date, paper: PaperSummary) -> str:
+    """Friendly Friday paper-trading report card comparing both setups."""
+    win_str = f"{paper.win_rate_pct:.0f}% win rate" if paper.win_rate_pct is not None else "no closed trades yet"
+    lines = [
+        f"🏆 <b>Weekly Paper Scorecard</b> · {day:%a %d %b}",
+        f"<b>Portfolio:</b> {_inr(paper.equity)} ({_signed_pct(paper.total_return_pct)} on {_inr(paper.starting_capital)})",
+        f"<b>Realized:</b> {_signed_inr(paper.realized_pnl)} ({paper.closed_count} closed · {win_str})",
+        f"<b>Open:</b> {_signed_inr(paper.unrealized_pnl)} ({paper.open_count} active)",
+    ]
+
+    if paper.by_setup:
+        lines.append("")
+        lines.append("<b>By setup:</b>")
+        for key in ("ipo_base", "darvas"):
+            st = paper.by_setup.get(key)
+            if not st:
+                continue
+            label = _SETUP_LABELS.get(key, key)
+            total = st.realized_pnl + st.unrealized_pnl
+            bits: list[str] = []
+            if st.closed:
+                wr = f"{st.win_rate_pct:.0f}% wins" if st.win_rate_pct is not None else ""
+                bits.append(f"{st.closed} closed ({wr})")
+            if st.open_count:
+                bits.append(f"{st.open_count} open")
+            detail = " · ".join(bits) if bits else "no trades"
+            lines.append(f"• {label}: <b>{_signed_inr(total)}</b> ({detail})")
+
+    if paper.open_trades:
+        lines.append("")
+        lines.append("<b>Open paper trades:</b>")
+        for tr in paper.open_trades[:8]:
+            sym = _sym(tr.symbol)
+            label = _SETUP_LABELS.get(tr.setup, tr.setup)
+            lines.append(
+                f"• {sym} ({label}): {_inr(tr.current_price)} "
+                f"({_signed_pct(tr.pnl_pct)} · stop {_inr(tr.stop)})"
+            )
+        if len(paper.open_trades) > 8:
+            lines.append(f"• …and {len(paper.open_trades) - 8} more")
+
+    if paper.best_closed and paper.worst_closed:
+        lines.append("")
+        best = paper.best_closed
+        worst = paper.worst_closed
+        if best.symbol == worst.symbol and paper.closed_count == 1:
+            lines.append(f"<b>Closed trade:</b> {_sym(best.symbol)} ({_signed_pct(best.pnl_pct)})")
+        else:
+            lines.append(
+                f"<b>Best:</b> {_sym(best.symbol)} ({_signed_pct(best.pnl_pct)}) · "
+                f"<b>Worst:</b> {_sym(worst.symbol)} ({_signed_pct(worst.pnl_pct)})"
+            )
+
+    return "\n".join(lines)

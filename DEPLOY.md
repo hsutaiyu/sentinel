@@ -33,8 +33,8 @@ again, and copy the negative-number chat id into the secret.
 
 ## 4. That's it
 
-The schedule in `.github/workflows/sentinel.yml` runs **Mon–Fri at 10:15 UTC
-(15:45 IST)**. Every run rebuilds the watchlist (listings 90–120 days old) from
+The schedule in `.github/workflows/sentinel.yml` runs **Mon–Fri at 10:45 UTC
+(16:15 IST)**. Every run rebuilds the watchlist (listings 90–120 days old) from
 the NSE equity masters.
 
 To test immediately: **Actions → sentinel → Run workflow → Run workflow.**
@@ -60,6 +60,7 @@ take, delete its line in `state/positions.yaml` and push.
   "Run Sentinel" → read the log. It logs every stage (universe, candles,
   triggers, positions).
 - **"telegram not configured"** in the log: a secret is missing or misnamed.
-- **Momentum scan slow on Mondays**: it fetches a lightweight quote for ~2300
-  symbols (~25 min). If Yahoo throttles, the job logs it and keeps going — see
-  `next-steps.md` for hardening ideas.
+- **Data source issues**: run `python -m sentinel --doctor` locally to verify
+  rules, state, Telegram config, NSE equity master reachability, and Yahoo
+  Finance candles. On NSE trading holidays (when no new daily candle exists),
+  Sentinel skips the scan quietly without spamming the group.

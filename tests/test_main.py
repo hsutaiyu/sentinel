@@ -34,7 +34,7 @@ def _run_with_fakes(monkeypatch, tmp_path, trigger=None) -> list[str]:
         m, "load_strategy_configs", lambda d: [StrategyConfig(name="ipo", strategy="ipo_base_breakout")]
     )
     monkeypatch.setattr(m, "run_strategy_scan", lambda *a, **k: ([trigger] if trigger else []))
-    return m._run(send=False)
+    return m._run(send=False, today=date(2026, 12, 24))  # Thursday (non-Friday)
 
 
 def test_run_opens_position_and_builds_messages(monkeypatch, tmp_path):
@@ -52,7 +52,7 @@ def test_run_opens_position_and_builds_messages(monkeypatch, tmp_path):
     )
     messages = _run_with_fakes(monkeypatch, tmp_path, trigger=trigger)
 
-    assert len(messages) == 2  # entry + digest
+    assert len(messages) == 2  # entry + digest (not a Friday)
     assert any("🚀" in msg and "NEWIPO broke out" in msg for msg in messages)
     assert any("📊" in msg for msg in messages)
 
@@ -101,3 +101,145 @@ def test_open_positions_outside_universe_still_get_candles(monkeypatch, tmp_path
     m._run(send=False)
 
     assert seen == ["NSE:NEWIPO", "NSE:OLDCO"]
+
+
+def test_holiday_stale_candles_skip_scan_quietly(monkeypatch, tmp_path):
+    """When latest candles were already processed (NSE holiday or duplicate run), skip quietly."""
+    from sentinel.positions import save_positions
+
+    yesterday = date(2026, 12, 24)
+    today = date(2026, 12, 25)  # holiday
+    save_positions(str(tmp_path), [], last_candle_date=yesterday)
+
+    class _FakeSettings:
+        state_dir = str(tmp_path)
+        rules_dir = str(tmp_path)
+
+    monkeypatch.setattr(m, "settings", _FakeSettings())
+    monkeypatch.setattr(
+        m,
+        "load_scan_lists",
+        lambda *a, **k: {
+            "ipo_base": (["NSE:NEWIPO"], {"NSE:NEWIPO": date(2026, 9, 15)}),
+            "darvas": ([], {}),
+        },
+    )
+    monkeypatch.setattr(
+        m,
+        "download_candles",
+        lambda symbols, **k: {
+            "NSE:NEWIPO": [{"date": yesterday, "open": 100, "high": 105, "low": 99, "close": 104, "volume": 1000}]
+        },
+    )
+    monkeypatch.setattr(
+        m, "load_strategy_configs", lambda d: [StrategyConfig(name="ipo", strategy="ipo_base_breakout")]
+    )
+    called = {"scan": False}
+    monkeypatch.setattr(m, "run_strategy_scan", lambda *a, **k: called.update(scan=True) or [])
+
+    messages = m._run(send=False, today=today)
+    assert messages == []
+    assert called["scan"] is False
+
+
+def test_delayed_cron_past_midnight_still_processes_unseen_session(monkeypatch, tmp_path):
+    """If GitHub Actions delays a cron past midnight IST, still process the new session."""
+    from sentinel.positions import load_last_candle_date, save_positions
+
+    prev_session = date(2026, 12, 22)
+    session = date(2026, 12, 23)
+    next_morning = date(2026, 12, 24)
+    save_positions(str(tmp_path), [], last_candle_date=prev_session)
+
+    class _FakeSettings:
+        state_dir = str(tmp_path)
+        rules_dir = str(tmp_path)
+
+    monkeypatch.setattr(m, "settings", _FakeSettings())
+    monkeypatch.setattr(
+        m,
+        "load_scan_lists",
+        lambda *a, **k: {
+            "ipo_base": (["NSE:NEWIPO"], {"NSE:NEWIPO": date(2026, 9, 15)}),
+            "darvas": ([], {}),
+        },
+    )
+    monkeypatch.setattr(
+        m,
+        "download_candles",
+        lambda symbols, **k: {
+            "NSE:NEWIPO": [{"date": session, "open": 100, "high": 105, "low": 99, "close": 104, "volume": 1000}]
+        },
+    )
+    monkeypatch.setattr(
+        m, "load_strategy_configs", lambda d: [StrategyConfig(name="ipo", strategy="ipo_base_breakout")]
+    )
+    monkeypatch.setattr(m, "run_strategy_scan", lambda *a, **k: [])
+
+    messages = m._run(send=False, today=next_morning)
+    assert len(messages) == 1
+    assert "23 Dec" in messages[0]
+    assert load_last_candle_date(str(tmp_path)) == session
+
+
+def test_degraded_nse_fetch_surfaces_warning_in_digest(monkeypatch, tmp_path):
+    from sentinel.universe import ScanLists
+
+    class _FakeSettings:
+        state_dir = str(tmp_path)
+        rules_dir = str(tmp_path)
+
+    monkeypatch.setattr(m, "settings", _FakeSettings())
+    monkeypatch.setattr(
+        m,
+        "load_scan_lists",
+        lambda *a, **k: ScanLists({"ipo_base": ([], {}), "darvas": ([], {})}, nse_ok=False),
+    )
+    monkeypatch.setattr(m, "download_candles", lambda symbols, **k: {})
+    monkeypatch.setattr(m, "load_strategy_configs", lambda d: [])
+
+    messages = m._run(send=False, today=date(2026, 12, 24))
+    assert len(messages) == 1
+    assert "⚠️" in messages[0]
+    assert "NSE listings" in messages[0]
+
+
+def test_friday_run_appends_weekly_scorecard(monkeypatch, tmp_path):
+    from sentinel.positions import Position, save_positions
+
+    save_positions(
+        str(tmp_path),
+        [
+            Position(
+                symbol="NSE:SONA",
+                setup="ipo_base",
+                entered_on=date(2026, 12, 2),
+                entry_price=100.0,
+                stop=95.0,
+                qty=100,
+                last_price=110.0,
+            )
+        ],
+    )
+
+    class _FakeSettings:
+        state_dir = str(tmp_path)
+        rules_dir = str(tmp_path)
+
+    friday = date(2026, 12, 18)  # Friday
+    monkeypatch.setattr(m, "settings", _FakeSettings())
+    monkeypatch.setattr(m, "load_scan_lists", lambda *a, **k: {"ipo_base": ([], {}), "darvas": ([], {})})
+    monkeypatch.setattr(
+        m,
+        "download_candles",
+        lambda symbols, **k: {
+            "NSE:SONA": [{"date": friday, "open": 108, "high": 112, "low": 107, "close": 111, "volume": 1000}]
+        },
+    )
+    monkeypatch.setattr(m, "load_strategy_configs", lambda d: [])
+    monkeypatch.setattr(m, "run_strategy_scan", lambda *a, **k: [])
+
+    messages = m._run(send=False, today=friday)
+    assert len(messages) == 2  # digest + Friday scorecard
+    assert "📊" in messages[0]
+    assert "🏆 <b>Weekly Paper Scorecard</b>" in messages[1]

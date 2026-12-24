@@ -169,3 +169,88 @@ def test_darvas_stopped_out():
     assert pos.status == "exited"
     assert pos.exit_reason == "stopped out"
     assert any(a["kind"] == "exit" for a in actions)
+
+
+def test_ipo_does_not_stop_out_using_same_day_raised_ema():
+    """Today's intraday low must be tested against yesterday's stop, not today's new EMA."""
+    pos = Position(
+        symbol="NSE:X",
+        setup="ipo_base",
+        entered_on=date(2025, 1, 1),
+        entry_price=100.0,
+        stop=105.0,
+        base_top=95.0,
+        listed_on=date(2025, 1, 1),
+        trail_ema=20,
+    )
+    candles = _rising_series(n=60, start_close=100.0, step=0.4)
+    # Last close is 123.6, EMA(20) is ~119.8. Intraday low dipped to 112 (above old stop 105,
+    # below today's closing EMA 119.8): should stay OPEN and raise stop for tomorrow.
+    candles[-1]["low"] = 112.0
+    actions = check_positions([pos], {"NSE:X": candles}, today=date(2025, 10, 30))
+    assert pos.status == "open"
+    assert pos.stop > 115.0
+    assert [a["kind"] for a in actions] == ["stop_raised"]
+
+
+def test_darvas_does_not_raise_stop_and_exit_on_same_bar():
+    """If today's bar breaches the existing stop, exit immediately without raising stop."""
+    pos = Position(
+        symbol="NSE:X",
+        setup="darvas",
+        entered_on=date(2025, 1, 1),
+        entry_price=111.0,
+        stop=110.0,
+        box_top=110.0,
+        box_bottom=105.0,
+    )
+    candles = _higher_box_series()
+    # Low dips to 111.0 (above old stop 110.0, below new box floor 112.0):
+    # must stay open and raise stop to 112.0 for tomorrow, NOT stop out today.
+    candles[-1]["low"] = 111.0
+    actions = check_positions([pos], {"NSE:X": candles}, today=date(2025, 10, 30))
+    assert pos.status == "open"
+    assert pos.stop == 112.0
+    assert [a["kind"] for a in actions] == ["stop_raised"]
+
+
+def test_save_positions_rounds_prices_and_writes_atomically(tmp_path):
+    from sentinel.positions import load_positions, save_positions
+
+    t = Trigger(
+        setup="darvas",
+        symbol="NSE:ROUND",
+        meta={"box_top": 44.900001525878906, "box_bottom": 39.0099983215332, "close": 49.470001220703125},
+    )
+    positions: list[Position] = []
+    open_positions_from_entries([t], positions, {}, today=date(2026, 8, 17))
+    save_positions(str(tmp_path), positions)
+
+    loaded = load_positions(str(tmp_path))
+    assert len(loaded) == 1
+    assert loaded[0].entry_price == 49.47
+    assert loaded[0].stop == 44.9
+    assert loaded[0].box_bottom == 39.01
+    assert loaded[0].qty == 202  # 10,000 // 49.47
+    # No stray temp files left behind.
+    assert [p.name for p in tmp_path.iterdir()] == ["positions.yaml"]
+
+
+def test_gap_down_stop_fills_at_open_not_optimistic_stop():
+    pos = Position(
+        symbol="NSE:GAP",
+        setup="darvas",
+        entered_on=date(2025, 1, 1),
+        entry_price=111.0,
+        stop=110.0,
+        qty=90,
+        box_top=110.0,
+        box_bottom=105.0,
+    )
+    candles = _rising_series(start_close=115.0, step=0.1)
+    # Gapped down below the 110 stop: opened at 104, low 102, close 105.
+    candles[-1].update({"open": 104.0, "high": 106.0, "low": 102.0, "close": 105.0})
+    actions = check_positions([pos], {"NSE:GAP": candles}, today=date(2025, 10, 30))
+    assert pos.status == "exited"
+    assert pos.exit_price == 104.0
+    assert [a["kind"] for a in actions] == ["exit"]

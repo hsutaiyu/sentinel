@@ -14,6 +14,7 @@ from __future__ import annotations
 import csv
 import io
 import logging
+import time
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -31,6 +32,9 @@ MAIN_EQUITY_URL = "https://archives.nseindia.com/content/equities/EQUITY_L.csv"
 # ~3-4 months old: 3 months ≈ 90 days, 4 months ≈ 120 days.
 NEW_LISTING_MIN_AGE_DAYS = 90
 NEW_LISTING_MAX_AGE_DAYS = 120
+
+_FETCH_RETRIES = 3
+_RETRY_DELAY = 2.0
 
 _HEADERS = {
     "User-Agent": (
@@ -74,17 +78,66 @@ def parse_main_csv(text: str) -> list[Listing]:
     return listings
 
 
+class ScanLists(dict[str, tuple[list[str], dict[str, date]]]):
+    """Dict of per-setup scan lists with metadata about the NSE fetch and manual overrides."""
+
+    def __init__(
+        self,
+        *args,
+        nse_ok: bool = True,
+        manual_adds: dict[str, set[str]] | None = None,
+        **kwargs,
+    ) -> None:
+        super().__init__(*args, **kwargs)
+        self.nse_ok = nse_ok
+        self.manual_adds: dict[str, set[str]] = manual_adds or {}
+
+
 def fetch_listings() -> list[Listing]:
-    """Download and parse the main-board NSE equity master (SME is excluded)."""
-    listings: list[Listing] = []
-    try:
-        resp = httpx.get(MAIN_EQUITY_URL, headers=_HEADERS, timeout=30, follow_redirects=True)
-        resp.raise_for_status()
-        listings = parse_main_csv(resp.text)
-        log.info("fetched %d listing(s) from %s", len(listings), MAIN_EQUITY_URL.rsplit("/", 1)[-1])
-    except Exception as exc:  # noqa: BLE001
-        log.error("listing fetch failed for %s: %s", MAIN_EQUITY_URL, exc)
-    return listings
+    """Download and parse the main-board NSE equity master (SME is excluded).
+
+    Retries transient HTTP/network failures with linear backoff.
+    """
+    for attempt in range(1, _FETCH_RETRIES + 1):
+        try:
+            resp = httpx.get(MAIN_EQUITY_URL, headers=_HEADERS, timeout=30, follow_redirects=True)
+            resp.raise_for_status()
+            listings = parse_main_csv(resp.text)
+            if listings:
+                log.info(
+                    "fetched %d listing(s) from %s",
+                    len(listings),
+                    MAIN_EQUITY_URL.rsplit("/", 1)[-1],
+                )
+                return listings
+            log.warning(
+                "listing CSV returned 0 EQ rows (attempt %d/%d)", attempt, _FETCH_RETRIES
+            )
+        except Exception as exc:  # noqa: BLE001
+            log.warning(
+                "listing fetch failed for %s (attempt %d/%d): %s",
+                MAIN_EQUITY_URL,
+                attempt,
+                _FETCH_RETRIES,
+                exc,
+            )
+        if attempt < _FETCH_RETRIES:
+            time.sleep(_RETRY_DELAY * attempt)
+    log.error("listing fetch failed after %d attempt(s)", _FETCH_RETRIES)
+    return []
+
+
+def _filter_by_age(
+    all_listed: dict[str, date],
+    min_age_days: int,
+    max_age_days: int,
+    today: date,
+) -> dict[str, date]:
+    return {
+        sym: listed_on
+        for sym, listed_on in all_listed.items()
+        if min_age_days <= (today - listed_on).days <= max_age_days
+    }
 
 
 def new_listing_symbols(
@@ -94,14 +147,14 @@ def new_listing_symbols(
 ) -> dict[str, date]:
     """Return ``{sentinel_symbol: listed_on}`` for main-board listings in the age window."""
     today = today or datetime.now(IST).date()
-    out: dict[str, date] = {}
-    for l in fetch_listings():
-        if l.exchange != "NSE":  # main board only — SME names never enter the watchlist
-            continue
-        age = (today - l.listed_on).days
-        if min_age_days <= age <= max_age_days:
-            out[l.sentinel_symbol] = l.listed_on
-    log.info("new-listing universe: %d symbol(s) in the %d-%dd window", len(out), min_age_days, max_age_days)
+    all_listed = {l.sentinel_symbol: l.listed_on for l in fetch_listings() if l.exchange == "NSE"}
+    out = _filter_by_age(all_listed, min_age_days, max_age_days, today)
+    log.info(
+        "new-listing universe: %d symbol(s) in the %d-%dd window",
+        len(out),
+        min_age_days,
+        max_age_days,
+    )
     return out
 
 
@@ -119,28 +172,53 @@ def _load_universe_state(state_dir: str) -> dict:
         return {}
 
 
-def load_scan_lists(state_dir: str, today: date | None = None) -> dict[str, tuple[list[str], dict[str, date]]]:
+def load_scan_lists(
+    state_dir: str,
+    today: date | None = None,
+    age_windows: dict[str, tuple[int, int]] | None = None,
+) -> ScanLists:
     """Build the scan lists for one run.
 
-    Returns ``{"ipo_base": (symbols, {symbol: listed_on}), "darvas": (symbols, {symbol: listed_on})}``.
+    Returns a ``ScanLists`` mapping ``{"ipo_base": (symbols, {symbol: listed_on}),
+    "darvas": (symbols, {symbol: listed_on})}``, with ``nse_ok`` and ``manual_adds``
+    metadata attached.
 
-    Both setups scan the same new-listing universe (90-120 day window), each with
-    its own ``add`` / ``exclude`` manual overrides.
+    Each setup's age window defaults to 90-120 days unless overridden via
+    ``age_windows`` (typically read from ``rules/*.yaml``). Manual ``add``
+    overrides inherit their real listing date when present in the NSE master and
+    are recorded in ``manual_adds`` so detectors bypass the age gate for them.
     """
     today = today or datetime.now(IST).date()
     state = _load_universe_state(state_dir)
     add = state.get("add") or {}
     exclude = state.get("exclude") or {}
+    windows = age_windows or {}
 
-    listed = new_listing_symbols(today=today)
+    listings = fetch_listings()
+    nse_ok = bool(listings)
+    all_listed = {l.sentinel_symbol: l.listed_on for l in listings if l.exchange == "NSE"}
 
-    def _apply(add_list, excl_list) -> tuple[list[str], dict[str, date]]:
-        s = set(listed)
-        s.update(add_list or [])
-        s.difference_update(excl_list or [])
-        return sorted(s), {sym: listed[sym] for sym in s if sym in listed}
+    default_window = (NEW_LISTING_MIN_AGE_DAYS, NEW_LISTING_MAX_AGE_DAYS)
+    result: dict[str, tuple[list[str], dict[str, date]]] = {}
+    manual_adds: dict[str, set[str]] = {}
 
-    return {
-        "ipo_base": _apply(add.get("ipo_base"), exclude.get("ipo_base")),
-        "darvas": _apply(add.get("darvas"), exclude.get("darvas")),
-    }
+    for setup in ("ipo_base", "darvas"):
+        min_age, max_age = windows.get(setup, default_window)
+        in_window = _filter_by_age(all_listed, min_age, max_age, today)
+        add_set = set(add.get(setup) or [])
+        excl_set = set(exclude.get(setup) or [])
+        s = (set(in_window) | add_set) - excl_set
+        listed_map = {sym: all_listed[sym] for sym in s if sym in all_listed}
+        result[setup] = (sorted(s), listed_map)
+        manual_adds[setup] = add_set - excl_set
+        log.info(
+            "%s universe: %d symbol(s) (%d-%dd window, +%d manual, -%d excluded)",
+            setup,
+            len(s),
+            min_age,
+            max_age,
+            len(manual_adds[setup]),
+            len(excl_set),
+        )
+
+    return ScanLists(result, nse_ok=nse_ok, manual_adds=manual_adds)

@@ -11,7 +11,7 @@ order placement — just a watcher that follows the playbook.
 ## How it works
 
 ```
-[GitHub Actions, ~15:45 IST Mon-Fri]
+[GitHub Actions, ~16:15 IST Mon-Fri]
    → universe (recent listings, 90–120d old, from NSE masters)
    → yfinance: 1y daily candles (fresh each run)
    → entry detectors (IPO base breakout · Darvas box breakout, 20/50 EMA)
@@ -36,11 +36,18 @@ Parameters live in `rules/*.yaml` and default to the setup sheets' values (the
 Darvas EMA pair is scaled down from the sheet's 50/200 to 20/50 because a
 3–4 month-old listing has fewer than 100 sessions of history).
 
-## Auto-track
+## Paper trading lab
 
-When a setup fires, Sentinel opens a position (assumes you took it) and, each
-day, tells the group whether to raise the stop or exit. Positions live in
-`state/positions.yaml` — delete a line there to drop a position you skipped.
+When a setup fires, Sentinel opens a **virtual paper trade** (default ₹10,000
+allocation out of a ₹1,00,000 virtual portfolio), explains why the stock broke
+out in plain English with its exact rupee risk and a 1-tap TradingView chart
+link, and tracks its trailing stop and exit P&L in `state/positions.yaml`.
+
+- Each evening digest includes the live paper P&L.
+- Every **Friday**, Sentinel posts a **Weekly Paper Scorecard** comparing IPO
+  Base vs. Darvas Box win rates, P&L, open trades, and best/worst closed trades.
+- Run `python -m sentinel --scorecard --no-send` anytime to inspect the current
+  scorecard locally. Delete a line in `state/positions.yaml` to drop a trade.
 
 ## Requirements
 
@@ -56,13 +63,15 @@ pip install -e ".[dev]"
 cp .env.example .env                       # fill in your Telegram token + chat id
 python -m sentinel.notify.telegram_setup chats   # discover your group's chat id
 python -m sentinel.notify.telegram_setup test    # send a test message
+python -m sentinel --doctor                      # verify config, rules, and data sources
+python -m sentinel --scorecard --no-send         # preview the paper-trading scorecard
 python -m sentinel --no-send                     # dry run (no network sends)
 ```
 
 ## Deploy (free)
 
 Push to GitHub, add the two Telegram secrets, and
-`.github/workflows/sentinel.yml` runs it every trading day at 15:45 IST for
+`.github/workflows/sentinel.yml` runs it every trading day at 16:15 IST for
 free. See [DEPLOY.md](DEPLOY.md).
 
 ## Layout
@@ -74,8 +83,9 @@ sentinel/
   candles.py           # yfinance daily OHLCV download
   universe.py          # recent-listing watchlist (90–120d window) + manual overrides
   strategies.py        # entry detectors (ipo_base_breakout, darvas_box)
-  positions.py         # auto-track: trailing stops + exits
-  alerts.py            # friendly group Telegram message drafting
+  positions.py         # auto-track: trailing stops, realistic exit fills, atomic YAML
+  paper.py             # virtual portfolio sizing, P&L, and weekly scorecard math
+  alerts.py            # plain-English group Telegram alerts + chart links + scorecard
   notify/              # notifier interface + Telegram (send-only)
   symbols.py           # EXCHANGE:TRADINGSYMBOL → Yahoo ticker mapping
 state/                 # git-backed runtime state (positions + universe overrides)

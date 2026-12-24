@@ -107,3 +107,27 @@ class TestDarvas:
     def test_too_little_history_is_skipped(self):
         candles = _darvas_series(breakout_volume=2500)[:40]
         assert detect_darvas("NSE:NEWIPO", candles, listed_on=LISTED, today=TODAY) is None
+
+    def test_manual_override_bypasses_age_gate(self):
+        candles = _darvas_series(breakout_volume=2500)
+        t = detect_darvas("NSE:MANUAL", candles, listed_on=None, today=TODAY, bypass_age_gate=True)
+        assert t is not None
+        assert t.setup == "darvas"
+
+
+def test_ema_uses_sma_seed_and_guards_short_series():
+    from sentinel.strategies import _ema
+
+    assert _ema([10.0, 20.0], 5) is None
+    assert _ema([10.0, 20.0, 30.0], 0) is None
+    # First N closes seed with their simple mean; subsequent values apply k = 2/(n+1).
+    # For n=3: seed = (10+20+30)/3 = 20.0; next value 40 -> 40*0.5 + 20*0.5 = 30.0
+    assert _ema([10.0, 20.0, 30.0], 3) == 20.0
+    assert _ema([10.0, 20.0, 30.0, 40.0], 3) == 30.0
+
+
+def test_ipo_manual_override_bypasses_age_gate():
+    candles = _ipo_series(breakout_volume=3000)
+    t = detect_ipo_base("NSE:MANUAL", candles, listed_on=None, today=TODAY, bypass_age_gate=True)
+    assert t is not None
+    assert t.meta["age_days"] is None

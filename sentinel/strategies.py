@@ -72,10 +72,13 @@ DARVAS_DEFAULTS: dict[str, Any] = {
 }
 
 
-def _ema(values: list[float], n: int) -> float:
+def _ema(values: list[float], n: int) -> float | None:
+    """Standard SMA-seeded exponential moving average (matches Kite/TradingView)."""
+    if n <= 0 or len(values) < n:
+        return None
     k = 2 / (n + 1)
-    ema = values[0]
-    for v in values[1:]:
+    ema = sum(values[:n]) / n
+    for v in values[n:]:
         ema = v * k + ema * (1 - k)
     return ema
 
@@ -99,19 +102,25 @@ def detect_ipo_base(
     candles: list[dict],
     listed_on: date | None,
     today: date | None = None,
+    *,
+    bypass_age_gate: bool = False,
     **params: Any,
 ) -> Trigger | None:
     """IPO Base Breakout (recent 3-4 month listings).
 
     Trigger: the latest close breaks above the post-listing peak (ATH) with
     volume >= ``volume_mult`` x the base average, after a tight consolidation
-    with drying-up volume. Universe gate: listing age within the 90-120d window.
+    with drying-up volume. Universe gate: listing age within the configured
+    window (bypassed for manually added symbols).
     """
     p = {**IPO_DEFAULTS, **params}
     today = today or datetime.now(IST).date()
-    age = _listing_age(listed_on, today, p)
-    if age is None:
-        return None
+    if bypass_age_gate:
+        age = (today - listed_on).days if listed_on is not None else None
+    else:
+        age = _listing_age(listed_on, today, p)
+        if age is None:
+            return None
     if len(candles) < p["base_sessions"] + 2:
         return None
 
@@ -196,18 +205,20 @@ def detect_darvas(
     candles: list[dict],
     listed_on: date | None,
     today: date | None = None,
+    *,
+    bypass_age_gate: bool = False,
     **params: Any,
 ) -> Trigger | None:
     """Classic Darvas box breakout with volume confirmation, on recent listings.
 
-    Universe gate: listing age within the 90-120d window, near the post-listing
-    (52-week) high and above the 20/50 EMAs. Trigger: close above the
-    established box top by ``buffer_pct``% with volume >= ``volume_mult`` x the
-    20-day volume SMA.
+    Universe gate: listing age within the configured window (bypassed for
+    manually added symbols), near the post-listing (52-week) high and above the
+    fast/slow EMAs. Trigger: close above the established box top by
+    ``buffer_pct``% with volume >= ``volume_mult`` x the 20-day volume SMA.
     """
     p = {**DARVAS_DEFAULTS, **params}
     today = today or datetime.now(IST).date()
-    if _listing_age(listed_on, today, p) is None:
+    if not bypass_age_gate and _listing_age(listed_on, today, p) is None:
         return None
     if len(candles) < p["ema_slow"] + 10:
         return None
@@ -219,7 +230,11 @@ def detect_darvas(
     # Universe filter.
     if last["close"] < (1 - p["near_52w_high_pct"] / 100) * high_52w:
         return None
-    if last["close"] < _ema(closes, p["ema_fast"]) or last["close"] < _ema(closes, p["ema_slow"]):
+    ema_fast = _ema(closes, p["ema_fast"])
+    ema_slow = _ema(closes, p["ema_slow"])
+    if ema_fast is None or ema_slow is None:
+        return None
+    if last["close"] < ema_fast or last["close"] < ema_slow:
         return None
 
     box = _find_box(candles, p["hold_sessions"], p["box_lookback"])
@@ -290,9 +305,11 @@ def run_strategy_scan(
     candles: dict[str, list[dict]],
     listed_on_by_symbol: dict[str, date] | None = None,
     today: date | None = None,
+    manual_symbols_by_setup: dict[str, set[str]] | None = None,
 ) -> list[Trigger]:
     """Run every enabled strategy over its scan list using freshly downloaded candles."""
     listed_on_by_symbol = listed_on_by_symbol or {}
+    manual_symbols_by_setup = manual_symbols_by_setup or {}
     triggers: list[Trigger] = []
     for cfg in configs:
         if not cfg.enabled:
@@ -302,12 +319,20 @@ def run_strategy_scan(
         if detector is None or setup is None:
             log.error("unknown strategy %r in config %s", cfg.strategy, cfg.name)
             continue
+        manual_for_setup = manual_symbols_by_setup.get(setup, set())
         for symbol in symbols_by_setup.get(setup, []):
             bars = candles.get(symbol)
             if not bars:
                 continue
             try:
-                t = detector(symbol, bars, listed_on_by_symbol.get(symbol), today, **cfg.params)
+                t = detector(
+                    symbol,
+                    bars,
+                    listed_on_by_symbol.get(symbol),
+                    today,
+                    bypass_age_gate=symbol in manual_for_setup,
+                    **cfg.params,
+                )
             except Exception:
                 log.exception("detector %s failed on %s", cfg.name, symbol)
                 continue

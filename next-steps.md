@@ -4,35 +4,35 @@ Pick-up guide for continuing the build. Sentinel is a **watcher only** (no order
 placement): a daily EOD batch job that checks two mechanical NSE setups and
 alerts a shared Telegram group, with auto-tracked positions.
 
-## Current state (v2)
+## Current state (v3 — Paper Trading Lab)
 
 - **Daily EOD runner** — `python -m sentinel` (one-shot): universe → fresh daily
-  candles → entry detectors → position tracker → Telegram. No server, no
-  dashboard, no SQLite, no Kite.
+  candles → entry detectors → position tracker → paper ledger → Telegram. No
+  server, no dashboard, no SQLite, no Kite required.
 - **Two setups** (`rules/*.yaml`, defaults from the setup sheets), both scanning
-  the same new-listing watchlist (90–120 days old):
+  the new-listing watchlist (90–120 days old by default, configurable in YAML):
   - `ipo_base_breakout`: tight base + volume dry-up, close above post-listing
     peak on 2×+ base volume.
-  - `darvas_box`: near post-listing high, above 20/50 EMA (scaled down from the
-    sheet's 50/200 — new listings lack the history), box top/bottom each holding
-    3 sessions, close above top on 1.5×+ 20d volume.
-- **Auto-track** (`positions.py`) — entries auto-open a position and, each day,
-  the tracker raises stops / flags exits per the sheets (IPO: trail 20-day EMA +
-  exit-inside-base; Darvas: move stop to new box floor).
-- **Universe** (`universe.py`) — one shared watchlist of NSE main-board listings
-  aged 90–120 days (SME excluded), rebuilt daily from the NSE equity master;
-  manual `add`/`exclude` per setup in `state/universe.yaml`.
-- **Friendly group alerts** (`alerts.py`) — warm, collective voice, actionable
-  levels, emoji signposts.
-- **Free deploy** — GitHub Actions cron (`.github/workflows/sentinel.yml`),
-  state persisted in git (`state/*.yaml`).
-- **Tests** — 32 passing (`.venv/bin/python -m pytest`).
+  - `darvas_box`: near post-listing high, above SMA-seeded 20/50 EMA, box
+    top/bottom each holding 3 sessions, close above top on 1.5×+ 20d volume.
+- **Paper trading lab** (`paper.py`, `positions.py`, `alerts.py`) — simulates a
+  ₹10,000 buy per breakout out of a ₹1,00,000 virtual portfolio, computes
+  realistic gap-aware stop fills and realized/unrealized P&L, links each alert to
+  TradingView, and posts a **Friday Weekly Scorecard** comparing both setups.
+- **Hardened & holiday-aware** — NSE CSV retries, partial-chunk `yfinance`
+  retries, `last_candle_date` holiday/duplicate guard (immune to GitHub Actions
+  cron lag), atomic state writes, HTML-escaped tickers, and `--doctor` /
+  `--scorecard` CLI modes.
+- **Free deploy** — GitHub Actions cron (`.github/workflows/sentinel.yml`) at
+  16:15 IST, state persisted in git (`state/*.yaml`).
 
 ## Run it
 
 ```bash
 cd /Users/hans/Personal/sentinel
 source .venv/bin/activate           # Python 3.12
+python -m sentinel --doctor         # check rules, state, Telegram, NSE, yfinance
+python -m sentinel --scorecard --no-send  # preview paper scorecard
 python -m sentinel --no-send        # dry run (compute + persist state, no sends)
 python -m sentinel                  # real run (sends Telegram)
 ```
@@ -42,14 +42,12 @@ python -m sentinel                  # real run (sends Telegram)
 1. **Backtest harness** — replay cached history to sanity-check `volume_mult`,
    `buffer_pct`, `range_max_pct`, and `trail_ema` against historical triggers
    before tuning.
-2. **NSE holiday calendar** — the Mon–Fri cron also fires on trading holidays;
-   detectors just find no new data, but a holiday list would keep runs/logs
-   honest and skip wasted work.
-3. **More setups** — the architecture is parameterized; add a third `rules/*.yaml`
+2. **More setups** — the architecture is parameterized; add a third `rules/*.yaml`
    when your friend shares a new sheet.
-4. **Robustness** — add retry/backoff around yfinance and around the NSE listing
-   CSV fetch (a failed fetch leaves that day's watchlist empty).
-5. **Turso (optional)** — if the git-committed `state/` history ever feels noisy,
+3. **Optional local `kite-cli` adapter** — pluggable `--source kite` for local
+   official NSE candles, 15:15 IST pre-close preview, or dry-run Zerodha alert
+   sync (requires daily interactive `kite auth login`).
+4. **Turso (optional)** — if the git-committed `state/` history ever feels noisy,
    swap in Turso's free SQLite-over-HTTP for state persistence.
 
 ## Known constraints
