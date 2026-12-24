@@ -21,10 +21,11 @@ from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 from . import alerts
+from .ai_trader import load_ai_positions, run_ai_trader, save_ai_positions
 from .candles import download_candles
 from .config import settings
 from .notify import TelegramNotifier
-from .paper import DEFAULT_ALLOCATION, DEFAULT_CAPITAL, summarize_portfolio
+from .paper import DEFAULT_ALLOCATION, DEFAULT_CAPITAL, PaperSummary, summarize_portfolio
 from .positions import (
     check_positions,
     load_last_candle_date,
@@ -83,7 +84,13 @@ def _latest_candle_date(candles: dict[str, list[dict]]) -> date | None:
     return latest
 
 
-def _run(send: bool, today: date | None = None, *, force: bool = False) -> list[str]:
+def _run(
+    send: bool,
+    today: date | None = None,
+    *,
+    force: bool = False,
+    no_ai: bool = False,
+) -> list[str]:
     now_ist = datetime.now(IST)
     today = today or now_ist.date()
     log.info("sentinel run start — %s", today)
@@ -103,17 +110,21 @@ def _run(send: bool, today: date | None = None, *, force: bool = False) -> list[
     darvas_symbols, darvas_listed = scan_lists["darvas"]
     ipo_listed = {**ipo_listed, **darvas_listed}  # listing dates for every scanned symbol
 
-    # Open positions still need candles even after their stock drops out of the
-    # watchlist (e.g. it ages past the window) so the tracker keeps managing them.
+    # Open positions (both mechanical and AI) still need candles even after their
+    # stock drops out of the watchlist so trailing stops keep working.
     positions = load_positions(settings.state_dir)
+    ai_positions = load_ai_positions(settings.state_dir)
     last_seen = load_last_candle_date(settings.state_dir)
     tracked = [p.symbol for p in positions if p.status == "open"]
-    all_symbols = sorted(set(ipo_symbols + darvas_symbols) | set(tracked))
+    ai_tracked = [p.symbol for p in ai_positions if p.status == "open"]
+    watchlist_symbols = sorted(set(ipo_symbols + darvas_symbols))
+    all_symbols = sorted(set(watchlist_symbols) | set(tracked) | set(ai_tracked))
     log.info(
-        "scan universe: %d IPO + %d darvas + %d tracked = %d total",
+        "scan universe: %d IPO + %d darvas + %d tracked + %d AI tracked = %d total",
         len(ipo_symbols),
         len(darvas_symbols),
         len(tracked),
+        len(ai_tracked),
         len(all_symbols),
     )
 
@@ -177,11 +188,65 @@ def _run(send: bool, today: date | None = None, *, force: bool = False) -> list[
         allocation=paper_allocation,
     )
 
+    # 6b. DeepSeek AI Trader experiment (isolated virtual portfolio, hard 5-min deadline).
+    ai_messages: list[str] = []
+    ai_paper: PaperSummary | None = None
+    deepseek_configured = bool(getattr(settings, "deepseek_configured", False))
+    if deepseek_configured and not no_ai and candles:
+        try:
+            ai_run = run_ai_trader(
+                api_key=settings.deepseek_api_key,
+                base_url=getattr(settings, "deepseek_base_url", "https://api.deepseek.com"),
+                model=getattr(settings, "deepseek_model", "deepseek-chat"),
+                time_budget_seconds=float(getattr(settings, "ai_time_budget_seconds", 300)),
+                watchlist_symbols=watchlist_symbols,
+                candles=candles,
+                listed_on_by_symbol=ipo_listed,
+                deterministic_triggers=triggers,
+                positions=ai_positions,
+                scan_day=scan_day,
+                starting_capital=paper_capital,
+                allocation=paper_allocation,
+            )
+            save_ai_positions(settings.state_dir, ai_positions)
+            ai_paper = summarize_portfolio(
+                ai_positions,
+                candles,
+                as_of=scan_day,
+                starting_capital=paper_capital,
+                allocation=paper_allocation,
+            )
+            for pos in ai_run.opened:
+                ai_messages.append(alerts.ai_entry(pos))
+            for act in ai_run.actions:
+                ai_messages.append(alerts.ai_position_action(act, paper_allocation=paper_allocation))
+            if ai_run.market_note or ai_run.timed_out:
+                ai_messages.append(
+                    alerts.ai_desk_note(
+                        ai_run.market_note,
+                        ai_run.elapsed_seconds,
+                        ai_run.tool_calls,
+                        timed_out=ai_run.timed_out,
+                        ai_paper=ai_paper,
+                    )
+                )
+        except Exception:
+            log.exception("DeepSeek AI trader failed — deterministic run unaffected")
+    elif ai_positions:
+        ai_paper = summarize_portfolio(
+            ai_positions,
+            candles,
+            as_of=scan_day,
+            starting_capital=paper_capital,
+            allocation=paper_allocation,
+        )
+
     messages: list[str] = []
     for t in opened:
         messages.append(alerts.entry(t, paper_allocation=paper_allocation))
     for a in actions:
         messages.append(alerts.position_action(a, paper_allocation=paper_allocation))
+    messages.extend(ai_messages)
     open_count = sum(1 for p in positions if p.status == "open")
     raised = sum(1 for a in actions if a["kind"] == "stop_raised")
     exited = sum(1 for a in actions if a["kind"] == "exit")
@@ -196,9 +261,9 @@ def _run(send: bool, today: date | None = None, *, force: bool = False) -> list[
             paper=paper,
         )
     )
-    # Every Friday, include the weekly paper-trading report card.
-    if scan_day.weekday() == 4 and (paper.open_count or paper.closed_count):
-        messages.append(alerts.weekly_scorecard(scan_day, paper))
+    # Every Friday, include the weekly paper-trading report card (with AI head-to-head).
+    if scan_day.weekday() == 4 and (paper.open_count or paper.closed_count or (ai_paper and (ai_paper.open_count or ai_paper.closed_count))):
+        messages.append(alerts.weekly_scorecard(scan_day, paper, ai_paper=ai_paper))
 
     # 7. Send (or dry-run log).
     if send:
@@ -219,6 +284,7 @@ def _scorecard(send: bool) -> str:
     """Build (and optionally send) the current paper-trading scorecard from state/."""
     today = datetime.now(IST).date()
     positions = load_positions(settings.state_dir)
+    ai_positions = load_ai_positions(settings.state_dir)
     paper_capital = float(getattr(settings, "paper_capital", DEFAULT_CAPITAL))
     paper_allocation = float(getattr(settings, "paper_allocation", DEFAULT_ALLOCATION))
     summary = summarize_portfolio(
@@ -227,7 +293,17 @@ def _scorecard(send: bool) -> str:
         starting_capital=paper_capital,
         allocation=paper_allocation,
     )
-    msg = alerts.weekly_scorecard(today, summary)
+    ai_summary = (
+        summarize_portfolio(
+            ai_positions,
+            as_of=today,
+            starting_capital=paper_capital,
+            allocation=paper_allocation,
+        )
+        if ai_positions
+        else None
+    )
+    msg = alerts.weekly_scorecard(today, summary, ai_paper=ai_summary)
     if send:
         if not settings.telegram_configured:
             log.error("telegram not configured — nothing sent (set SENTINEL_TELEGRAM_*)")
@@ -263,6 +339,13 @@ def _doctor() -> int:
         "configured (token redacted)" if settings.telegram_configured else "missing SENTINEL_TELEGRAM_*",
     )
 
+    ai_status = (
+        f"configured ({settings.deepseek_model}, {settings.ai_time_budget_seconds}s budget)"
+        if settings.deepseek_configured
+        else "disabled (optional — set SENTINEL_DEEPSEEK_API_KEY)"
+    )
+    print(f"ℹ {'deepseek':<14} {ai_status}")
+
     listings = fetch_listings()
     _report(bool(listings), "nse master", f"{len(listings)} EQ listing(s)" if listings else "fetch failed")
 
@@ -280,6 +363,7 @@ def _doctor() -> int:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Sentinel daily EOD watcher")
     parser.add_argument("--no-send", action="store_true", help="compute + persist state but send nothing")
+    parser.add_argument("--no-ai", action="store_true", help="skip the DeepSeek AI trader for this run")
     parser.add_argument("--force", action="store_true", help="run even if latest candle date was already processed")
     parser.add_argument("--scorecard", action="store_true", help="print/send the paper-trading scorecard from state/")
     parser.add_argument("--doctor", action="store_true", help="verify rules, state, Telegram, and data sources")
@@ -297,7 +381,7 @@ def main() -> None:
     if args.scorecard:
         _scorecard(send=not args.no_send)
         return
-    _run(send=not args.no_send, force=args.force)
+    _run(send=not args.no_send, force=args.force, no_ai=args.no_ai)
 
 
 if __name__ == "__main__":

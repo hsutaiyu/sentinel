@@ -16,7 +16,7 @@ from .paper import DEFAULT_ALLOCATION, PaperSummary, evaluate_trade, size_positi
 from .positions import Position
 from .strategies import Trigger
 
-_SETUP_LABELS = {"ipo_base": "IPO Base", "darvas": "Darvas Box"}
+_SETUP_LABELS = {"ipo_base": "IPO Base", "darvas": "Darvas Box", "deepseek": "DeepSeek AI"}
 
 
 def _sym(symbol: str) -> str:
@@ -145,15 +145,93 @@ def digest(
     return "\n".join(lines)
 
 
-def weekly_scorecard(day: date, paper: PaperSummary) -> str:
-    """Friendly Friday paper-trading report card comparing both setups."""
+def ai_entry(p: Position) -> str:
+    sym = _sym(p.symbol)
+    chart = _chart_link(p.symbol)
+    cost = round(p.qty * p.entry_price, 2)
+    risk_pct = (p.stop - p.entry_price) / p.entry_price * 100 if p.entry_price > 0 else 0.0
+    risk_inr = max(0.0, (p.entry_price - p.stop) * p.qty)
+    thesis = html.escape(p.note or "Selected after live research.", quote=False)
+    return (
+        f"🤖 <b>DeepSeek bought {sym}</b> · {_inr(p.entry_price)}\n"
+        f"<b>Thesis:</b> {thesis}\n"
+        f"<b>Paper trade:</b> Buy {p.qty} share{'s' if p.qty != 1 else ''} ({_inr(cost)})\n"
+        f"<b>Safety line:</b> {_inr(p.stop)} ({risk_pct:.1f}% · max risk {_inr(risk_inr)})\n"
+        f"→ AI portfolio · {chart}"
+    )
+
+
+def ai_position_action(action: dict, paper_allocation: float = DEFAULT_ALLOCATION) -> str:
+    kind = action["kind"]
+    p: Position = action["position"]
+    sym = _sym(p.symbol)
+
+    if kind == "stop_raised":
+        vs_entry = ""
+        if p.entry_price > 0:
+            lock_pct = (p.stop - p.entry_price) / p.entry_price * 100
+            vs_entry = f" · {_signed_pct(lock_pct)} locked in" if lock_pct >= 0 else f" · {lock_pct:.1f}% from entry"
+        reason = action.get("reason")
+        reason_tail = f" ({html.escape(reason, quote=False)})" if reason else ""
+        return f"🤖📈 <b>DeepSeek · {sym}</b> — safety line up to {_inr(p.stop)}{vs_entry}{reason_tail}"
+
+    tr = evaluate_trade(p, allocation=paper_allocation)
+    exit_px = tr.current_price if tr else (p.exit_price or p.stop)
+    pnl_tail = ""
+    if tr is not None:
+        held = f" in {tr.days_held}d" if tr.days_held is not None else ""
+        pnl_tail = f" · <b>{_signed_inr(tr.pnl_inr)} ({_signed_pct(tr.pnl_pct)})</b>{held}"
+    reason = html.escape(p.exit_reason or "exited", quote=False)
+    icon = "🤖✅" if (tr is not None and tr.pnl_inr > 0) else "🤖🛑"
+    return f"{icon} <b>DeepSeek · {sym}</b> — {reason} @ {_inr(exit_px)}{pnl_tail}"
+
+
+def ai_desk_note(
+    note: str,
+    elapsed_seconds: float,
+    tool_calls: int,
+    *,
+    timed_out: bool = False,
+    ai_paper: PaperSummary | None = None,
+) -> str:
+    status = "timed out before locking trades" if timed_out else f"{tool_calls} research call{'s' if tool_calls != 1 else ''} in {elapsed_seconds:.0f}s"
+    lines = [f"🤖 <b>DeepSeek Desk</b> ({status})"]
+    if note:
+        lines.append(html.escape(note, quote=False))
+    if ai_paper is not None and (ai_paper.open_count or ai_paper.closed_count):
+        lines.append(
+            f"AI Portfolio: {_inr(ai_paper.equity)} ({_signed_pct(ai_paper.total_return_pct)}) · "
+            f"holding {ai_paper.open_count} stock{'s' if ai_paper.open_count != 1 else ''}"
+        )
+    return "\n".join(lines)
+
+
+def weekly_scorecard(
+    day: date,
+    paper: PaperSummary,
+    ai_paper: PaperSummary | None = None,
+) -> str:
+    """Friendly Friday paper-trading report card comparing mechanical setups (and DeepSeek AI)."""
     win_str = f"{paper.win_rate_pct:.0f}% win rate" if paper.win_rate_pct is not None else "no closed trades yet"
     lines = [
         f"🏆 <b>Weekly Paper Scorecard</b> · {day:%a %d %b}",
-        f"<b>Portfolio:</b> {_inr(paper.equity)} ({_signed_pct(paper.total_return_pct)} on {_inr(paper.starting_capital)})",
+        f"<b>Mechanical:</b> {_inr(paper.equity)} ({_signed_pct(paper.total_return_pct)} on {_inr(paper.starting_capital)})",
         f"<b>Realized:</b> {_signed_inr(paper.realized_pnl)} ({paper.closed_count} closed · {win_str})",
         f"<b>Open:</b> {_signed_inr(paper.unrealized_pnl)} ({paper.open_count} active)",
     ]
+
+    if ai_paper is not None and (ai_paper.open_count or ai_paper.closed_count):
+        ai_wr = f"{ai_paper.win_rate_pct:.0f}% wins" if ai_paper.win_rate_pct is not None else "0 closed"
+        lines.append("")
+        lines.append("⚔️ <b>Mechanical vs. DeepSeek AI:</b>")
+        lines.append(
+            f"• Mechanical: <b>{_inr(paper.equity)} ({_signed_pct(paper.total_return_pct)})</b> "
+            f"· {paper.closed_count} closed · {paper.open_count} open"
+        )
+        lines.append(
+            f"• 🤖 DeepSeek: <b>{_inr(ai_paper.equity)} ({_signed_pct(ai_paper.total_return_pct)})</b> "
+            f"· {ai_paper.closed_count} closed ({ai_wr}) · {ai_paper.open_count} open"
+        )
 
     if paper.by_setup:
         lines.append("")

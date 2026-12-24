@@ -26,9 +26,19 @@ class Settings(BaseSettings):
     paper_capital: float = 100_000.0  # starting virtual portfolio (INR)
     paper_allocation: float = 10_000.0  # target virtual buy size per trade (INR)
 
+    # --- DeepSeek AI trader (optional experiment) ---
+    deepseek_api_key: str = ""
+    deepseek_base_url: str = "https://api.deepseek.com"
+    deepseek_model: str = "deepseek-chat"
+    ai_time_budget_seconds: int = 300  # hard 5-minute wall-clock deadline
+
     @property
     def telegram_configured(self) -> bool:
         return bool(self.telegram_bot_token and self.telegram_chat_id)
+
+    @property
+    def deepseek_configured(self) -> bool:
+        return bool(self.deepseek_api_key)
 
 
 @lru_cache

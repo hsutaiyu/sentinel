@@ -19,6 +19,7 @@ the repo either way).
 
 - `SENTINEL_TELEGRAM_BOT_TOKEN`
 - `SENTINEL_TELEGRAM_CHAT_ID`
+- `SENTINEL_DEEPSEEK_API_KEY` *(optional — enables the head-to-head DeepSeek AI Trader experiment)*
 
 These are injected as env vars on each run; they never touch the code or repo.
 

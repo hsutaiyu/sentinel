@@ -243,3 +243,33 @@ def test_friday_run_appends_weekly_scorecard(monkeypatch, tmp_path):
     assert len(messages) == 2  # digest + Friday scorecard
     assert "📊" in messages[0]
     assert "🏆 <b>Weekly Paper Scorecard</b>" in messages[1]
+
+
+def test_ai_trader_failure_does_not_break_deterministic_run(monkeypatch, tmp_path):
+    class _FakeSettings:
+        state_dir = str(tmp_path)
+        rules_dir = str(tmp_path)
+        deepseek_configured = True
+        deepseek_api_key = "sk-test"
+
+    today = date(2026, 12, 24)
+    monkeypatch.setattr(m, "settings", _FakeSettings())
+    monkeypatch.setattr(
+        m,
+        "load_scan_lists",
+        lambda *a, **k: {"ipo_base": (["NSE:NEWIPO"], {"NSE:NEWIPO": date(2026, 9, 15)}), "darvas": ([], {})},
+    )
+    monkeypatch.setattr(
+        m,
+        "download_candles",
+        lambda symbols, **k: {
+            "NSE:NEWIPO": [{"date": today, "open": 100, "high": 105, "low": 99, "close": 104, "volume": 1000}]
+        },
+    )
+    monkeypatch.setattr(m, "load_strategy_configs", lambda d: [])
+    monkeypatch.setattr(m, "run_strategy_scan", lambda *a, **k: [])
+    monkeypatch.setattr(m, "run_ai_trader", lambda **k: (_ for _ in ()).throw(RuntimeError("deepseek down")))
+
+    messages = m._run(send=False, today=today)
+    assert len(messages) == 1
+    assert "📊" in messages[0]

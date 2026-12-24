@@ -56,6 +56,7 @@ class Position:
     qty: int = 0
     exit_price: float | None = None
     last_price: float | None = None
+    note: str = ""  # optional thesis / rationale (used by AI trader)
     # darvas context
     box_top: float | None = None
     box_bottom: float | None = None

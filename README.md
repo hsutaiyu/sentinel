@@ -49,6 +49,22 @@ link, and tracks its trailing stop and exit P&L in `state/positions.yaml`.
 - Run `python -m sentinel --scorecard --no-send` anytime to inspect the current
   scorecard locally. Delete a line in `state/positions.yaml` to drop a trade.
 
+## DeepSeek AI Trader (optional head-to-head experiment)
+
+Set `SENTINEL_DEEPSEEK_API_KEY` (locally in `.env` or as a GitHub Actions
+secret) to enable an autonomous **DeepSeek AI Trader** that competes head-to-head
+against the deterministic setups on an identical ₹1,00,000 virtual portfolio
+(`state/ai_positions.yaml`):
+
+- Runs alongside the deterministic pipeline without ever altering or blocking it.
+- Gets today's full watchlist snapshot + live tools (OHLCV candles, company
+  fundamentals, Google News + DuckDuckGo internet search, and webpage reading).
+- Strictly capped by a **5-minute wall-clock deadline** (`SENTINEL_AI_TIME_BUDGET_SECONDS=300`),
+  forcing a final trade lock before time runs out.
+- Hard stop-losses are enforced automatically with the same gap-aware execution
+  as the mechanical bot, and every Friday's scorecard compares **Mechanical vs.
+  DeepSeek AI** side by side. Pass `--no-ai` to skip it on a local run.
+
 ## Requirements
 
 - A Telegram bot token (via [@BotFather](https://t.me/BotFather)) and your
@@ -85,6 +101,8 @@ sentinel/
   strategies.py        # entry detectors (ipo_base_breakout, darvas_box)
   positions.py         # auto-track: trailing stops, realistic exit fills, atomic YAML
   paper.py             # virtual portfolio sizing, P&L, and weekly scorecard math
+  ai_tools.py          # live research tools (candles, fundamentals, web search, fetch)
+  ai_trader.py         # timed 5-min DeepSeek AI trader competitor + AI ledger
   alerts.py            # plain-English group Telegram alerts + chart links + scorecard
   notify/              # notifier interface + Telegram (send-only)
   symbols.py           # EXCHANGE:TRADINGSYMBOL → Yahoo ticker mapping
