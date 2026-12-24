@@ -4,7 +4,12 @@ on:
   schedule:
     # Daily EOD scan, Mon-Fri at 10:45 UTC = 16:15 IST (after NSE post-close settles).
     - cron: "45 10 * * 1-5"
-  workflow_dispatch: {}  # manual "Run workflow" for testing
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Smoke test: run full scan + DeepSeek without sending Telegram or committing state"
+        type: boolean
+        default: false
 
 permissions:
   contents: write  # commit state/ back to the repo
@@ -33,9 +38,15 @@ jobs:
           SENTINEL_TELEGRAM_BOT_TOKEN: ${{ secrets.SENTINEL_TELEGRAM_BOT_TOKEN }}
           SENTINEL_TELEGRAM_CHAT_ID: ${{ secrets.SENTINEL_TELEGRAM_CHAT_ID }}
           SENTINEL_DEEPSEEK_API_KEY: ${{ secrets.SENTINEL_DEEPSEEK_API_KEY }}
-        run: python -m sentinel
+        run: |
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            python -m sentinel --no-send --force
+          else
+            python -m sentinel
+          fi
 
       - name: Commit state
+        if: inputs.dry_run != true
         run: |
           git config user.name "sentinel-bot"
           git config user.email "sentinel-bot@users.noreply.github.com"
