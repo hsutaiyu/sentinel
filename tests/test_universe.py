@@ -10,14 +10,15 @@ MAIN_CSV = (
     "SYMBOL,NAME OF COMPANY, SERIES, DATE OF LISTING, PAID UP VALUE, MARKET LOT, ISIN NUMBER, FACE VALUE\n"
     "INFY,Infosys Limited,EQ,08-JUN-1993,5,1,INE009A01021,5\n"
     "NEWIPO,Fresh Listing Limited,EQ,10-JUL-2026,10,1,INE123X01011,10\n"
-    "BEONLY,Some BE Series Limited,BE,01-JAN-2020,10,1,INE999X01019,10\n"
+    "BEIPO,Fresh BE Series IPO,BE,18-DEC-2026,10,1,INE999X01019,10\n"
+    "SMESTOCK,Some SME Stock,SM,01-JAN-2026,10,1,INE888X01018,10\n"
 )
 
 
-def test_parse_main_csv_filters_to_eq_series():
+def test_parse_main_csv_filters_to_eq_and_be_series():
     listings = parse_main_csv(MAIN_CSV)
     symbols = {l.symbol for l in listings}
-    assert symbols == {"INFY", "NEWIPO"}  # BE series excluded
+    assert symbols == {"INFY", "NEWIPO", "BEIPO"}  # EQ & BE included; SM excluded
     infy = next(l for l in listings if l.symbol == "INFY")
     assert infy.listed_on == date(1993, 6, 8)
     assert infy.exchange == "NSE"
@@ -44,7 +45,7 @@ def test_fetch_listings_skips_sme_master(monkeypatch):
     listings = universe_mod.fetch_listings()
 
     assert fetched == [universe_mod.MAIN_EQUITY_URL]
-    assert {l.symbol for l in listings} == {"INFY", "NEWIPO"}
+    assert {l.symbol for l in listings} == {"INFY", "NEWIPO", "BEIPO"}
     assert all(l.exchange == "NSE" for l in listings)
 
 
@@ -156,4 +157,4 @@ def test_fetch_listings_retries_before_succeeding(monkeypatch):
     monkeypatch.setattr(universe_mod.time, "sleep", lambda _: None)
     listings = universe_mod.fetch_listings()
     assert calls["n"] == 2
-    assert {l.symbol for l in listings} == {"INFY", "NEWIPO"}
+    assert {l.symbol for l in listings} == {"INFY", "NEWIPO", "BEIPO"}

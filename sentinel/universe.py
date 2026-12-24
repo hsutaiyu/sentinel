@@ -60,11 +60,11 @@ class Listing:
 
 
 def parse_main_csv(text: str) -> list[Listing]:
-    """Parse the main-board EQUITY_L.csv (series EQ only)."""
+    """Parse the main-board EQUITY_L.csv (EQ and BE delivery series)."""
     listings = []
     for row in csv.DictReader(io.StringIO(text)):
         row = {k.strip(): v for k, v in row.items()}  # headers carry stray spaces
-        if (row.get("SERIES") or "").strip() != "EQ":
+        if (row.get("SERIES") or "").strip() not in ("EQ", "BE"):
             continue
         try:
             listed = datetime.strptime(row["DATE OF LISTING"].strip(), "%d-%b-%Y").date()  # noqa: DTZ007 - date-only parse
