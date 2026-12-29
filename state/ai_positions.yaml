@@ -9,7 +9,7 @@ positions:
   exit_reason: ''
   qty: 5
   exit_price: null
-  last_price: 1817.9
+  last_price: 1767.6
   note: "Clean IPO-base breakout to a fresh record high (\u20B91,817.9) on 3.6x volume,\
     \ backed by real earnings: Q2 revenue +43%, profit +169%, plus a new European\
     \ CDMO deal. The \u20B9525 cr block deal on 24 Dec was absorbed and the stock\
@@ -23,13 +23,13 @@ positions:
   setup: deepseek
   entered_on: 2026-12-28
   entry_price: 653.7
-  stop: 610.0
+  stop: 636.0
   status: open
   exited_on: null
   exit_reason: ''
   qty: 15
   exit_price: null
-  last_price: 653.7
+  last_price: 666.65
   note: "Sahajanand Medical (coronary stents) broke out of its base to an all-time\
     \ high on 2-3x volume and is holding gains; revenue +25%, profit +32%. The small\
     \ \u20B94.3 cr GST notice is negligible vs a \u20B96,700 cr company."
@@ -37,4 +37,42 @@ positions:
   box_bottom: null
   base_top: null
   listed_on: 2026-10-23
+  trail_ema: 20
+- symbol: NSE:RENTOMOJO
+  setup: deepseek
+  entered_on: 2026-12-29
+  entry_price: 678.15
+  stop: 620.0
+  status: open
+  exited_on: null
+  exit_reason: ''
+  qty: 14
+  exit_price: null
+  last_price: 678.15
+  note: Clean breakout to a 52-week high on rising volume after a steady uptrend;
+    revenue growing ~52% with H1 FY27 revenue of Rs 268 cr. High-quality momentum
+    setup.
+  box_top: null
+  box_bottom: null
+  base_top: null
+  listed_on: 2026-09-17
+  trail_ema: 20
+- symbol: NSE:MKJEWELS
+  setup: deepseek
+  entered_on: 2026-12-29
+  entry_price: 201.48
+  stop: 185.0
+  status: open
+  exited_on: null
+  exit_reason: ''
+  qty: 49
+  exit_price: null
+  last_price: 201.48
+  note: Breaking out to new highs on huge volume with follow-through and cheap valuation
+    (P/E ~17, revenue +49%); speculative so stop is tight below both breakout-day
+    lows.
+  box_top: null
+  box_bottom: null
+  base_top: null
+  listed_on: 2026-11-04
   trail_ema: 20
