@@ -9,7 +9,7 @@ positions:
   exit_reason: ''
   qty: 5
   exit_price: null
-  last_price: 1767.6
+  last_price: 1737.2
   note: "Clean IPO-base breakout to a fresh record high (\u20B91,817.9) on 3.6x volume,\
     \ backed by real earnings: Q2 revenue +43%, profit +169%, plus a new European\
     \ CDMO deal. The \u20B9525 cr block deal on 24 Dec was absorbed and the stock\
@@ -24,12 +24,12 @@ positions:
   entered_on: 2026-12-28
   entry_price: 653.7
   stop: 636.0
-  status: open
-  exited_on: null
-  exit_reason: ''
+  status: exited
+  exited_on: 2026-12-30
+  exit_reason: stopped out
   qty: 15
-  exit_price: null
-  last_price: 666.65
+  exit_price: 636.0
+  last_price: 638.85
   note: "Sahajanand Medical (coronary stents) broke out of its base to an all-time\
     \ high on 2-3x volume and is holding gains; revenue +25%, profit +32%. The small\
     \ \u20B94.3 cr GST notice is negligible vs a \u20B96,700 cr company."
@@ -48,7 +48,7 @@ positions:
   exit_reason: ''
   qty: 14
   exit_price: null
-  last_price: 678.15
+  last_price: 659.1
   note: Clean breakout to a 52-week high on rising volume after a steady uptrend;
     revenue growing ~52% with H1 FY27 revenue of Rs 268 cr. High-quality momentum
     setup.
@@ -62,12 +62,14 @@ positions:
   entered_on: 2026-12-29
   entry_price: 201.48
   stop: 185.0
-  status: open
-  exited_on: null
-  exit_reason: ''
+  status: exited
+  exited_on: 2026-12-30
+  exit_reason: "Spiked ~30% on a ~70x volume surge with no news, then closed near\
+    \ the day's low as volume collapsed \u2014 distribution/pump risk. Exiting ~\u20B9\
+    197 to protect capital instead of risking a gap-down through the \u20B9185 stop."
   qty: 49
-  exit_price: null
-  last_price: 201.48
+  exit_price: 196.9
+  last_price: 196.9
   note: Breaking out to new highs on huge volume with follow-through and cheap valuation
     (P/E ~17, revenue +49%); speculative so stop is tight below both breakout-day
     lows.
