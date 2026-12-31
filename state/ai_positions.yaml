@@ -9,7 +9,7 @@ positions:
   exit_reason: ''
   qty: 5
   exit_price: null
-  last_price: 1737.2
+  last_price: 1746.4
   note: "Clean IPO-base breakout to a fresh record high (\u20B91,817.9) on 3.6x volume,\
     \ backed by real earnings: Q2 revenue +43%, profit +169%, plus a new European\
     \ CDMO deal. The \u20B9525 cr block deal on 24 Dec was absorbed and the stock\
@@ -48,7 +48,7 @@ positions:
   exit_reason: ''
   qty: 14
   exit_price: null
-  last_price: 659.1
+  last_price: 658.65
   note: Clean breakout to a 52-week high on rising volume after a steady uptrend;
     revenue growing ~52% with H1 FY27 revenue of Rs 268 cr. High-quality momentum
     setup.
@@ -77,4 +77,42 @@ positions:
   box_bottom: null
   base_top: null
   listed_on: 2026-11-04
+  trail_ema: 20
+- symbol: NSE:ZETWERK
+  setup: deepseek
+  entered_on: 2026-12-31
+  entry_price: 245.22
+  stop: 224.0
+  status: open
+  exited_on: null
+  exit_reason: ''
+  qty: 40
+  exit_price: null
+  last_price: 245.22
+  note: Big, liquid IPO trading in a clean uptrend just under its 52-week high (253);
+    today it bounced 4.5% off its rising 20-day average (226) on 2.3x average volume.
+    Stop below the 225 recent low because it's still a loss-making manufacturer.
+  box_top: null
+  box_bottom: null
+  base_top: null
+  listed_on: 2026-10-23
+  trail_ema: 20
+- symbol: NSE:HDFIRE
+  setup: deepseek
+  entered_on: 2026-12-31
+  entry_price: 323.7
+  stop: 300.0
+  status: open
+  exited_on: null
+  exit_reason: ''
+  qty: 30
+  exit_price: null
+  last_price: 323.7
+  note: Fire-protection equipment maker with 24% margins, 30% ROE and 41% profit growth
+    in Q2; price is coiled in a tight 3-week base just 5% below its 52-week high.
+    Stop below the 300 support shelf.
+  box_top: null
+  box_bottom: null
+  base_top: null
+  listed_on: 2026-10-21
   trail_ema: 20

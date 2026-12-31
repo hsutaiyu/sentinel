@@ -1,4 +1,4 @@
-last_candle_date: 2026-12-30
+last_candle_date: 2026-12-31
 positions:
 - symbol: NSE:NGIL
   setup: darvas
@@ -95,7 +95,7 @@ positions:
   exit_reason: ''
   qty: 0
   exit_price: null
-  last_price: 46.39
+  last_price: 44.79
   note: ''
   box_top: 41.880001068115234
   box_bottom: 39.0099983215332
@@ -163,7 +163,7 @@ positions:
   exit_reason: ''
   qty: 0
   exit_price: null
-  last_price: 2100.0
+  last_price: 2097.7
   note: ''
   box_top: 2002.800048828125
   box_bottom: 1910.5999755859375
@@ -180,7 +180,7 @@ positions:
   exit_reason: ''
   qty: 0
   exit_price: null
-  last_price: 761.0
+  last_price: 779.5
   note: ''
   box_top: 791.1
   box_bottom: 740.1
