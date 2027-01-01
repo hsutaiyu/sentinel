@@ -2,6 +2,8 @@
 
 Sentinel runs as a daily batch job, so you need no server and no hosted database. GitHub Actions triggers the scan Monday through Friday at **10:45 UTC (16:15 IST)** and commits `state/*.yaml` back to your repository.
 
+> **Agent-assisted option:** If you use Claude Code, Codex, Antigravity, Hermes, or Cursor, point your agent at [AGENTS.md](AGENTS.md) and it walks through all four steps below on your behalf. Use this guide when deploying manually or checking the exact secrets and operating rules.
+
 - **Public fork:** Unlimited GitHub Actions minutes.
 - **Private repository:** 2,000 free minutes per month (a 2- to 3-minute weekday scan consumes roughly 60 minutes per month).
 
