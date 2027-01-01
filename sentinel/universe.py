@@ -67,7 +67,9 @@ def parse_main_csv(text: str) -> list[Listing]:
         if (row.get("SERIES") or "").strip() not in ("EQ", "BE"):
             continue
         try:
-            listed = datetime.strptime(row["DATE OF LISTING"].strip(), "%d-%b-%Y").date()  # noqa: DTZ007 - date-only parse
+            listed = datetime.strptime(
+                row["DATE OF LISTING"].strip(), "%d-%b-%Y"
+            ).replace(tzinfo=IST).date()
         except (KeyError, ValueError):
             continue
         listings.append(
