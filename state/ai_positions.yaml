@@ -88,7 +88,7 @@ positions:
   exit_reason: ''
   qty: 40
   exit_price: null
-  last_price: 245.22
+  last_price: 243.53
   note: Big, liquid IPO trading in a clean uptrend just under its 52-week high (253);
     today it bounced 4.5% off its rising 20-day average (226) on 2.3x average volume.
     Stop below the 225 recent low because it's still a loss-making manufacturer.
@@ -101,7 +101,7 @@ positions:
   setup: deepseek
   entered_on: 2026-12-31
   entry_price: 323.7
-  stop: 300.0
+  stop: 304.0
   status: open
   exited_on: null
   exit_reason: ''
@@ -115,4 +115,42 @@ positions:
   box_bottom: null
   base_top: null
   listed_on: 2026-10-21
+  trail_ema: 20
+- symbol: NSE:MKJEWELS
+  setup: deepseek
+  entered_on: 2027-01-01
+  entry_price: 206.83
+  stop: 190.0
+  status: open
+  exited_on: null
+  exit_reason: ''
+  qty: 48
+  exit_price: null
+  last_price: 206.83
+  note: M.K. Sons Fine Jewels broke out to an all-time high on 35M shares of volume
+    and is now holding tight just under that high. Sales +49%, profit +72%, P/E ~18x
+    - real growth behind the breakout; stop under the 191-194 support shelf.
+  box_top: null
+  box_bottom: null
+  base_top: null
+  listed_on: 2026-11-04
+  trail_ema: 20
+- symbol: NSE:MPIMANIPAL
+  setup: deepseek
+  entered_on: 2027-01-01
+  entry_price: 321.25
+  stop: 296.0
+  status: open
+  exited_on: null
+  exit_reason: ''
+  qty: 31
+  exit_price: null
+  last_price: 321.25
+  note: Smart-card maker surged ~20% in two sessions on 20x-normal volume, closing
+    near the high and reclaiming both 20-EMA and 50-EMA. H1 profit +45% YoY, 19% margins,
+    P/E ~24, still ~30% below its post-IPO high; stop just below the 20-EMA (~298).
+  box_top: null
+  box_bottom: null
+  base_top: null
+  listed_on: 2026-09-17
   trail_ema: 20
