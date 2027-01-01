@@ -273,3 +273,25 @@ def test_ai_trader_failure_does_not_break_deterministic_run(monkeypatch, tmp_pat
     messages = m._run(send=False, today=today)
     assert len(messages) == 1
     assert "📊" in messages[0]
+
+
+def test_dry_run_prints_messages_to_stdout(monkeypatch, tmp_path, capsys):
+    trigger = Trigger(
+        setup="ipo_base",
+        symbol="NSE:NEWIPO",
+        meta={
+            "close": 131.0,
+            "pivot": 130.0,
+            "stop": 124.0,
+            "vol_ratio": 2.5,
+            "listed_on": date(2026, 6, 19),
+            "age_days": 59,
+        },
+    )
+    messages = _run_with_fakes(monkeypatch, tmp_path, trigger=trigger)
+    out = capsys.readouterr().out
+
+    assert len(messages) == 2
+    assert "NEWIPO broke out" in out
+    assert "📊" in out
+    assert "─" * 10 in out

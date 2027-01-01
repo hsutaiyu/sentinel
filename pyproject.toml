@@ -1,7 +1,8 @@
 [project]
 name = "sentinel"
-version = "0.2.0"
-description = "Private daily EOD market-watching service for NSE setups with Telegram alerts."
+version = "0.3.0"
+description = "Zero-server daily NSE recent-IPO breakout watcher and head-to-head paper-trading lab."
+license = { text = "MIT" }
 requires-python = ">=3.12"
 dependencies = [
     "yfinance>=0.2.40",

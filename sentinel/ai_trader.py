@@ -39,9 +39,9 @@ _PER_CALL_LLM_TIMEOUT = 60.0
 _PER_CALL_TOOL_TIMEOUT = 15.0
 
 _SYSTEM_PROMPT = """\
-You are Sentinel's autonomous AI Paper Trader competing head-to-head against two \
-mechanical NSE breakout systems (IPO Base Breakout & Darvas Box) on the exact same \
-watchlist of recent Indian NSE main-board IPOs (typically 3–4 months old) and the \
+You are Sentinel's autonomous AI Paper Trader competing head-to-head against three \
+mechanical NSE breakout systems (Fresh IPO Mini-Box, IPO Base Breakout, and Darvas Box) \
+on the exact same watchlist of recent Indian NSE main-board IPOs (2–120 days old) and the \
 exact same ₹1,00,000 virtual portfolio (₹10,000 per trade, equity delivery, no leverage).
 
 Your job each trading day after market close:

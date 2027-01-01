@@ -6,7 +6,7 @@ send friendly alerts + a digest to the Telegram group.
 
 Usage:
     python -m sentinel             # full run (universe + scan + positions + alerts)
-    python -m sentinel --no-send   # dry run: compute everything, persist state, send nothing
+    python -m sentinel --no-send   # dry run: compute everything, persist state, print messages without sending
     python -m sentinel --scorecard # print/send the paper-trading scorecard from state/
     python -m sentinel --doctor    # verify config, rules, state, and upstream reachability
 """
@@ -296,7 +296,7 @@ def _run(
     if scan_day.weekday() == 4 and (paper.open_count or paper.closed_count or (ai_paper and (ai_paper.open_count or ai_paper.closed_count))):
         messages.append(alerts.weekly_scorecard(scan_day, paper, ai_paper=ai_paper))
 
-    # 7. Send (or dry-run log).
+    # 7. Send (or dry-run print to stdout).
     if send:
         if not settings.telegram_configured:
             log.error("telegram not configured — nothing sent (set SENTINEL_TELEGRAM_*)")
@@ -304,8 +304,10 @@ def _run(
             notifier = TelegramNotifier(settings.telegram_bot_token, settings.telegram_chat_id)
             asyncio.run(_send_all(notifier, messages))
     else:
-        for m in messages:
-            log.info("DRY RUN would send: %s", m)
+        for i, m in enumerate(messages):
+            if i:
+                print("\n" + "─" * 48 + "\n")
+            print(m)
 
     log.info("sentinel run complete — %d message(s)", len(messages))
     return messages
@@ -393,7 +395,11 @@ def _doctor() -> int:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Sentinel daily EOD watcher")
-    parser.add_argument("--no-send", action="store_true", help="compute + persist state but send nothing")
+    parser.add_argument(
+        "--no-send",
+        action="store_true",
+        help="compute + persist state and print messages to stdout without sending to Telegram",
+    )
     parser.add_argument("--no-ai", action="store_true", help="skip the DeepSeek AI trader for this run")
     parser.add_argument("--force", action="store_true", help="run even if latest candle date was already processed")
     parser.add_argument("--scorecard", action="store_true", help="print/send the paper-trading scorecard from state/")

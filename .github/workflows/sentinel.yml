@@ -11,6 +11,9 @@ on:
         type: boolean
         default: false
 
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
 permissions:
   contents: write  # commit state/ back to the repo
 
@@ -41,6 +44,9 @@ jobs:
         run: |
           if [ "${{ inputs.dry_run }}" = "true" ]; then
             python -m sentinel --no-send --force
+          elif [ -z "$SENTINEL_TELEGRAM_BOT_TOKEN" ] || [ -z "$SENTINEL_TELEGRAM_CHAT_ID" ]; then
+            echo "::notice::Telegram secrets not set; running in paper-only mode (--no-send)"
+            python -m sentinel --no-send
           else
             python -m sentinel
           fi
